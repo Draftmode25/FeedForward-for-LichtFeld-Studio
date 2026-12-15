@@ -1,12 +1,12 @@
 [project]
-name = "LingBot-Map-2"
-version = "0.2.8"
-description = "Streaming LingBot-Map 2.0 reconstruction to COLMAP for LichtFeld Studio"
-license = "GPL-3.0-only"
+name = "FeedForward"
+version = "0.3.7"
+description = "FeedForward for LichtFeld Studio. Streaming, global and iterative neural reconstruction to COLMAP."
+license = "PolyForm-Noncommercial-1.0.0"
 authors = [{ name = "LichtFeld Studio plugin community" }]
-dependencies = []
 
 [tool.lichtfeld]
+display_name = "Feed Forward"
 hot_reload = false
 entry_point = "__init__"
 plugin_api = ">=1,<2"

@@ -1,43 +1,16 @@
-"""COLMAP text export and point cloud generation from LingBot predictions."""
+"""Shared pinhole export. All transforms act on integer pixel centers until COLMAP."""
 
 from __future__ import annotations
 
 import math
-import importlib
 from pathlib import Path
-from typing import Any
+import numpy as np
+from PIL import Image
 
-try:
-    import numpy as np
-except ImportError:  # Keep dependency status visible inside LichtFeld.
-    np = None  # type: ignore[assignment]
+from .backends.geometry import image_size, resize
 
-from .extraction import _pil_image
-
-
-DEPTH_MARKER = ".lingbot_depth"
+DEPTH_MARKER = ".lingbot_depth"  # Remains readable by older installations.
 GEOMETRY_PRESETS = ("Balanced", "Nearby surfaces", "Distant surfaces")
-
-
-def _require_numpy():
-    """Refresh NumPy lazily after dependency installation in a live session."""
-    global np
-    if np is None:
-        importlib.invalidate_caches()
-        try:
-            np = importlib.import_module("numpy")
-        except ImportError as exc:
-            raise RuntimeError(
-                "NumPy is missing from this LichtFeld plugin session. Click Install / Repair Dependencies, then retry. "
-                "If installation just finished, restart LichtFeld Studio to refresh its Python paths."
-            ) from exc
-    return np
-
-
-def _as_numpy(value: Any) -> np.ndarray:
-    if hasattr(value, "detach"):
-        value = value.detach().cpu().numpy()
-    return np.asarray(value)
 
 
 def _rotation_to_quaternion(rotation: np.ndarray) -> tuple[float, float, float, float]:
@@ -61,45 +34,17 @@ def _rotation_to_quaternion(rotation: np.ndarray) -> tuple[float, float, float, 
     return tuple(float(x) for x in q)
 
 
-def _processed_rgb(path: Path, width: int, height: int) -> np.ndarray:
-    """Reproduce LingBot's aspect-preserving cover resize and center crop."""
-    cv2 = None
-    try:
-        import cv2 as cv2_module
-        cv2 = cv2_module
-    except ImportError:
-        pass
-    if cv2 is not None:
-        bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
-        if bgr is None:
-            raise RuntimeError(f"Cannot read image for point color sampling: {path}")
-        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        h0, w0 = rgb.shape[:2]
-        scale = max(width / w0, height / h0)
-        resized = cv2.resize(rgb, (int(round(w0 * scale)), int(round(h0 * scale))), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-        y0 = max(0, (resized.shape[0] - height) // 2)
-        x0 = max(0, (resized.shape[1] - width) // 2)
-        return resized[y0:y0 + height, x0:x0 + width]
-    image = _pil_image(path)
-    w0, h0 = image.size
-    scale = max(width / w0, height / h0)
-    rw, rh = int(round(w0 * scale)), int(round(h0 * scale))
-    image = image.resize((rw, rh))
-    x0, y0 = max(0, (rw - width) // 2), max(0, (rh - height) // 2)
-    return np.asarray(image.crop((x0, y0, x0 + width, y0 + height)))
-
-
-def _camera_up_level_rotation(records: list[dict[str, Any]]) -> np.ndarray:
+def _camera_up_level_rotation(records) -> np.ndarray:
     """Rotate estimated up to dataset -Y, which LichtFeld displays as +Y."""
     ups = []
     for record in records:
-        pose = _as_numpy(record["pose"]).reshape(4, 4).astype(np.float64)
-        up = -pose[:3, :3][:, 1]  # LingBot camera coordinates are x-right, y-down, z-forward.
+        pose = record.c2w
+        up = -pose[:3, :3][:, 1]  # OpenCV camera coordinates are x-right, y-down, z-forward.
         length = float(np.linalg.norm(up))
         if np.isfinite(length) and length > 1e-8:
             ups.append(up / length)
     if not ups:
-        raise ValueError("Cannot auto-level: LingBot did not return valid camera rotations.")
+        raise ValueError("Cannot auto-level: backend did not return valid camera rotations.")
 
     up = np.median(np.stack(ups), axis=0)
     length = float(np.linalg.norm(up))
@@ -115,63 +60,15 @@ def _camera_up_level_rotation(records: list[dict[str, Any]]) -> np.ndarray:
             return np.eye(3, dtype=np.float64)
         return np.asarray([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]], dtype=np.float64)
     axis /= sine
-    skew = np.asarray([
-        [0.0, -axis[2], axis[1]],
-        [axis[2], 0.0, -axis[0]],
-        [-axis[1], axis[0], 0.0],
-    ], dtype=np.float64)
+    skew = np.asarray(
+        [
+            [0.0, -axis[2], axis[1]],
+            [axis[2], 0.0, -axis[0]],
+            [-axis[1], axis[0], 0.0],
+        ],
+        dtype=np.float64,
+    )
     return np.eye(3, dtype=np.float64) + skew * sine + (skew @ skew) * (1.0 - cosine)
-
-
-def _write_depth_sidecar(
-    depth_dir: Path,
-    image_path: Path,
-    depth: np.ndarray,
-    valid: np.ndarray,
-    *,
-    source_size: tuple[int, int],
-    model_size: tuple[int, int],
-    resized_size: tuple[int, int],
-    crop_origin: tuple[int, int],
-) -> bool:
-    """Save a confidence-filtered float32 TIFF matching the source image aspect ratio."""
-    from PIL import Image
-
-    source_width, source_height = source_size
-    processed_width, processed_height = model_size
-    resized_width, resized_height = resized_size
-    crop_left, crop_top = crop_origin
-    output_scale = min(processed_width / source_width, processed_height / source_height)
-    output_width = max(1, int(round(source_width * output_scale)))
-    output_height = max(1, int(round(source_height * output_scale)))
-    if abs(output_width * source_height / (output_height * source_width) - 1.0) > 0.009:
-        # Extreme aspect ratios can exceed LichtFeld's 1% tolerance on rounding.
-        output_width, output_height = source_size
-
-    # Map pixel centers through the same cover resize and crop used for the
-    # model. Nearest sampling avoids blending invalid and confident pixels.
-    x = (np.arange(output_width) + 0.5) * (resized_width / output_width) - crop_left
-    y = (np.arange(output_height) + 0.5) * (resized_height / output_height) - crop_top
-    depth_height, depth_width = depth.shape
-    ix = np.floor(x * (depth_width / processed_width)).astype(np.intp)
-    iy = np.floor(y * (depth_height / processed_height)).astype(np.intp)
-    inside_x = (ix >= 0) & (ix < depth_width)
-    inside_y = (iy >= 0) & (iy < depth_height)
-    sample = np.ix_(iy.clip(0, depth_height - 1), ix.clip(0, depth_width - 1))
-    trusted = valid[sample] & inside_y[:, None] & inside_x[None, :]
-    if not np.any(trusted):
-        return False
-
-    canvas = np.where(trusted, depth[sample], np.float32(0))
-    depth_dir.mkdir(parents=True, exist_ok=True)
-    target = depth_dir / f"{image_path.stem}.tiff"
-    temporary = target.with_suffix(".tmp")
-    try:
-        Image.fromarray(canvas).save(temporary, format="TIFF", compression="tiff_adobe_deflate")
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return True
 
 
 def _sample_indices(indices: np.ndarray, limit: int) -> np.ndarray:
@@ -193,117 +90,221 @@ def _seed_indices(depth: np.ndarray, valid: np.ndarray, limit: int, preset: str)
         preferred = ~preferred
     favored, other = indices[preferred], indices[~preferred]
     favored_limit = min(favored.size, max(math.ceil(2 * limit / 3), limit - other.size))
-    return np.sort(np.concatenate((
-        _sample_indices(favored, favored_limit),
-        _sample_indices(other, limit - favored_limit),
-    )))
+    return np.sort(
+        np.concatenate(
+            (
+                _sample_indices(favored, favored_limit),
+                _sample_indices(other, limit - favored_limit),
+            )
+        )
+    )
 
 
-def export_colmap(
-    output_dir: str | Path,
-    frame_paths: list[Path],
-    records: list[dict[str, Any]],
-    *,
-    point_budget: int,
-    confidence_threshold: float,
-    processed_width: int,
-    processed_height: int,
-    write_depth_maps: bool = True,
-    auto_level: bool = True,
-    geometry_preset: str = "Balanced",
-) -> tuple[int, int]:
-    """Write COLMAP, confidence-filtered depth sidecars and return point/depth counts."""
-    _require_numpy()
-    if len(frame_paths) != len(records):
-        raise ValueError(f"Pose coverage mismatch: {len(records)} predictions for {len(frame_paths)} images")
-    sparse = Path(output_dir) / "sparse" / "0"
-    sparse.mkdir(parents=True, exist_ok=True)
-    depth_dir = Path(output_dir) / "depths"
-    level_rotation = _camera_up_level_rotation(records) if auto_level else np.eye(3, dtype=np.float64)
-    camera_lines = ["# Camera list with one line of data per camera:", "# CAMERA_ID, MODEL, WIDTH, HEIGHT, PARAMS[]"]
-    image_lines = ["# Image list with two lines of data per image:", "# IMAGE_ID, QW, QX, QY, QZ, TX, TY, TZ, CAMERA_ID, NAME", "# POINTS2D[] as (X, Y, POINT3D_ID)"]
-    point_parts: list[np.ndarray] = []
-    color_parts: list[np.ndarray] = []
-    depth_map_count = 0
-    per_frame_limit = max(1, math.ceil(point_budget / max(1, len(records))))
-    for image_id, (image_path, record) in enumerate(zip(frame_paths, records), 1):
-        c2w = _as_numpy(record["pose"]).reshape(4, 4).astype(np.float64)
-        c2w[:3, :3] = level_rotation @ c2w[:3, :3]
-        c2w[:3, 3] = level_rotation @ c2w[:3, 3]
-        intrinsics = _as_numpy(record["intrinsics"]).reshape(3, 3).astype(np.float64)
-        depth = _as_numpy(record["depth"]).squeeze().astype(np.float32)
-        confidence = _as_numpy(record["confidence"]).squeeze().astype(np.float32)
-        h, w = depth.shape
-        if confidence.shape != (h, w):
-            raise ValueError(f"Depth and confidence dimensions differ for {image_path.name}")
-        valid = np.isfinite(depth) & (depth > 0) & np.isfinite(confidence) & (confidence >= confidence_threshold)
-        source_rgb = _processed_rgb(image_path, processed_width, processed_height)
-        if (h, w) != (processed_height, processed_width):
-            cv2 = None
-            try:
-                import cv2 as cv2_module
-                cv2 = cv2_module
-            except ImportError:
-                pass
-            if cv2 is not None:
-                source_rgb = cv2.resize(source_rgb, (w, h), interpolation=cv2.INTER_LINEAR)
-            else:
-                from PIL import Image
-                source_rgb = np.asarray(Image.fromarray(source_rgb).resize((w, h)))
-        original = _pil_image(image_path)
-        width, height = original.size
-        original.close()
-        # LingBot center-crops after a cover resize. Undo that image transform
-        # when exporting intrinsics for the uncropped original JPEG.
-        scale = max(processed_width / width, processed_height / height)
-        resized_width, resized_height = int(round(width * scale)), int(round(height * scale))
-        crop_left = max(0, (resized_width - processed_width) // 2)
-        crop_top = max(0, (resized_height - processed_height) // 2)
-        scale_x, scale_y = resized_width / width, resized_height / height
-        fx = intrinsics[0, 0] / scale_x
-        fy = intrinsics[1, 1] / scale_y
-        cx = (intrinsics[0, 2] + crop_left) / scale_x
-        cy = (intrinsics[1, 2] + crop_top) / scale_y
-        if write_depth_maps and _write_depth_sidecar(
-            depth_dir, image_path, depth, valid,
-            source_size=(width, height),
-            model_size=(processed_width, processed_height),
-            resized_size=(resized_width, resized_height),
-            crop_origin=(crop_left, crop_top),
+def source_K(v):
+    """Training intrinsics in OpenCV coordinates, prior to COLMAP half-pixel shift."""
+    return np.linalg.solve(v.transform, v.K)
+
+
+def validate_views(views, frames):
+    if not frames or [v.path for v in views] != frames or len(set(frames)) != len(frames):
+        raise ValueError("Missing, duplicate or out-of-order camera predictions.")
+    for v in views:
+        R = v.c2w[:3, :3]
+        if (
+            v.c2w.shape != (4, 4)
+            or not np.isfinite(v.c2w).all()
+            or not np.allclose(v.c2w[3], [0, 0, 0, 1])
+            or not np.allclose(R.T @ R, np.eye(3), atol=0.002)
+            or np.linalg.det(R) <= 0
         ):
-            depth_map_count += 1
-        camera_id = image_id
-        camera_lines.append(f"{camera_id} PINHOLE {width} {height} {fx:.9f} {fy:.9f} {cx:.9f} {cy:.9f}")
+            raise ValueError(f"Invalid camera pose for {v.path.name}")
+        if v.size != image_size(v.path) or v.depth.ndim != 2:
+            raise ValueError(f"Image or depth size mismatch for {v.path.name}")
+        for matrix in (v.transform, v.K, source_K(v)):
+            if (
+                matrix.shape != (3, 3)
+                or not np.isfinite(matrix).all()
+                or min(matrix[0, 0], matrix[1, 1]) <= 0
+                or not np.allclose(matrix[2], [0, 0, 1])
+                or abs(matrix[0, 1]) + abs(matrix[1, 0]) > 1e-6
+            ):
+                raise ValueError(f"Invalid pinhole calibration for {v.path.name}")
+        if v.confidence is not None and v.confidence.shape != v.depth.shape:
+            raise ValueError(f"Depth and confidence shapes differ for {v.path.name}")
 
-        w2c = np.linalg.inv(c2w)
-        qw, qx, qy, qz = _rotation_to_quaternion(w2c[:3, :3])
-        tx, ty, tz = w2c[:3, 3]
-        image_lines.append(f"{image_id} {qw:.12f} {qx:.12f} {qy:.12f} {qz:.12f} {tx:.9f} {ty:.9f} {tz:.9f} {camera_id} {image_path.name}")
-        image_lines.append("")  # No 2D tracks have been associated yet.
 
-        yy, xx = np.mgrid[0:h, 0:w]
-        indices = _seed_indices(depth, valid, per_frame_limit, geometry_preset)
-        if indices.size:
-            y = yy.ravel()[indices].astype(np.float32)
-            x = xx.ravel()[indices].astype(np.float32)
-            z = depth.ravel()[indices]
-            camera_xyz = np.stack(((x - intrinsics[0, 2]) * z / intrinsics[0, 0], (y - intrinsics[1, 2]) * z / intrinsics[1, 1], z), axis=1).astype(np.float64)
-            world = camera_xyz @ c2w[:3, :3].T + c2w[:3, 3]
-            rgb = source_rgb.reshape(-1, 3)[indices].astype(np.uint8)
-            point_parts.append(world.astype(np.float32))
-            color_parts.append(rgb)
+def _sample_grid(T, shape, target):
+    """Map each target center through T to a nearest source sample."""
+    h, w = shape
+    x = np.floor(T[0, 0] * np.arange(target[0]) + T[0, 2] + 0.5).astype(int)
+    y = np.floor(T[1, 1] * np.arange(target[1]) + T[1, 2] + 0.5).astype(int)
+    inside = ((y >= 0) & (y < h))[:, None] & ((x >= 0) & (x < w))[None, :]
+    return np.ix_(y.clip(0, h - 1), x.clip(0, w - 1)), inside
 
-    points = np.concatenate(point_parts, axis=0) if point_parts else np.empty((0, 3), dtype=np.float32)
-    colors = np.concatenate(color_parts, axis=0) if color_parts else np.empty((0, 3), dtype=np.uint8)
-    if len(points) > point_budget:
-        keep = np.linspace(0, len(points) - 1, point_budget, dtype=np.int64)
-        points, colors = points[keep], colors[keep]
-    point_lines = ["# 3D point list with one line of data per point:", "# POINT3D_ID, X, Y, Z, R, G, B, ERROR, TRACK[]"]
-    for index, (point, color) in enumerate(zip(points, colors), 1):
-        point_lines.append(f"{index} {point[0]:.7f} {point[1]:.7f} {point[2]:.7f} {int(color[0])} {int(color[1])} {int(color[2])} 0.0")
-    if depth_map_count:
-        (depth_dir / DEPTH_MARKER).write_text("float32 camera-Z depth in reconstruction units\n", encoding="utf-8")
-    (sparse / "cameras.txt").write_text("\n".join(camera_lines) + "\n", encoding="utf-8")
-    (sparse / "images.txt").write_text("\n".join(image_lines) + "\n", encoding="utf-8")
-    (sparse / "points3D.txt").write_text("\n".join(point_lines) + "\n", encoding="utf-8")
-    return len(points), depth_map_count
+
+def write_depth(folder, v):
+    w, h = v.size
+    dh, dw = v.depth.shape
+    scale = min(dw / w, dh / h, 1.0)
+    size = max(1, round(w * scale)), max(1, round(h * scale))
+    if abs(size[0] * h / (size[1] * w) - 1) > 0.009:
+        size = v.size
+    grid, inside = _sample_grid(v.transform @ resize(w / size[0], h / size[1]), (dh, dw), size)
+    valid = inside & v.mask[grid]
+    if not valid.any():
+        return 0
+    folder.mkdir(exist_ok=True)
+    canvas = np.where(valid, v.depth[grid], np.float32(0)).astype(np.float32)
+    Image.fromarray(canvas).save(folder / (v.path.stem + ".tiff"), compression="tiff_adobe_deflate")
+    return 1
+
+
+def prepare_masks(views, s, metrics):
+    count = total = 0
+    low, high = math.inf, -math.inf
+    for v in views:
+        mask = np.isfinite(v.depth) & (v.depth > 0)
+        if v.mask is not None:
+            mask &= v.mask
+        if v.confidence is not None:
+            finite = np.isfinite(v.confidence)
+            values = v.confidence[finite]
+            if values.size:
+                count += values.size
+                total += float(values.sum(dtype=float))
+                low, high = min(low, float(values.min())), max(high, float(values.max()))
+            mask &= finite & (v.confidence >= s.get("conf_threshold", 0))
+        if s.get("mask_dir"):
+            path = Path(s["mask_dir"]) / (v.path.stem + ".png")
+            if not path.is_file():
+                raise ValueError(f"Missing exclusion mask {path.name}. White excludes sky or moving objects.")
+            with Image.open(path) as image:
+                if image.size != v.size:
+                    raise ValueError(f"Mask must match the training image size: {path.name}")
+                grid, inside = _sample_grid(np.linalg.inv(v.transform), v.size[::-1], v.depth.shape[::-1])
+                mask &= inside & (np.asarray(image.convert("L"))[grid] < 128)
+        v.mask = mask
+    metrics["confidence"] = dict(min=low, mean=total / count, max=high) if count else None
+
+
+def check_support(points, others, minimum, tolerance, stats):
+    """A closer surface occludes our sample. Only visible tests count as evidence."""
+    tested = np.zeros(len(points), int)
+    agree = np.zeros_like(tested)
+    for other in others:
+        local = (points - other.c2w[:3, 3]) @ other.c2w[:3, :3]
+        ids = np.flatnonzero(local[:, 2] > 1e-8)
+        proj = local[ids] @ other.K.T
+        uv = proj[:, :2] / proj[:, 2:]
+        h, w = other.depth.shape
+        inside = (uv >= -0.5).all(1) & (uv < [w - 0.5, h - 0.5]).all(1)
+        x, y = np.floor(uv[inside] + 0.5).astype(int).T
+        ids = ids[inside]
+        depth = other.depth[y, x]
+        valid = other.mask[y, x]
+        delta = local[ids, 2] - depth
+        threshold = tolerance * depth
+        visible = valid & (delta <= threshold)
+        tested[ids[visible]] += 1
+        agree[ids[visible & (np.abs(delta) <= threshold)]] += 1
+        stats["occluded"] += int((valid & ~visible).sum())
+    stats["tested"] += int(tested.sum())
+    stats["agreed"] += int(agree.sum())
+    stats["unverified"] += int((tested == 0).sum())
+    # Never count invisible cameras against a sample. Require all available
+    # tests when coverage is lower than requested, preserving unseen edges.
+    return agree >= np.minimum(tested, minimum)
+
+
+def camera_lines(i, v, level):
+    K = source_K(v)
+    fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2] + 0.5, K[1, 2] + 0.5
+    w, h = v.size
+    camera = f"{i} PINHOLE {w} {h} {fx:.12g} {fy:.12g} {cx:.12g} {cy:.12g}"
+    R = v.c2w[:3, :3].T
+    q = _rotation_to_quaternion(R @ level.T)
+    t = -R @ v.c2w[:3, 3]
+    pose = " ".join(f"{x:.14g}" for x in (*q, *t))
+    return camera, f"{i} {pose} {i} {v.path.name}"
+
+
+def _downsample(xyz, rgb, settings):
+    voxel = settings.get("voxel", 0)
+    if voxel:
+        _, keep = np.unique(np.floor(xyz / voxel), axis=0, return_index=True)
+        keep.sort()
+        xyz, rgb = xyz[keep], rgb[keep]
+    if settings.get("outliers") and len(xyz) > 12:
+        from scipy.spatial import cKDTree
+
+        dist = cKDTree(xyz).query(xyz, k=9)[0][:, 1:].mean(1)
+        median = np.median(dist)
+        keep = dist <= median + 4.5 * np.median(np.abs(dist - median))
+        xyz, rgb = xyz[keep], rgb[keep]
+    indices = _sample_indices(np.arange(len(xyz)), settings["point_budget"])
+    return xyz[indices], rgb[indices]
+
+
+def export_colmap(output, result, settings, cancel, progress, metrics):
+    views = result.views
+    prepare_masks(views, settings, metrics)
+    level = _camera_up_level_rotation(views) if settings.get("auto_level", True) else np.eye(3)
+    budget = settings["point_budget"]
+    support = settings.get("support", 0)
+    stride = settings.get("stride", 1)
+    limit = math.ceil(budget / len(views)) * (3 if support or settings.get("voxel") else 1)
+    stats = dict(tested=0, agreed=0, occluded=0, unverified=0)
+    sparse = output / "sparse/0"
+    sparse.mkdir(parents=True)
+    depths = output / "depths"
+    cameras, images, points, colors = [], [], [], []
+    depth_count = 0
+    for i, v in enumerate(views):
+        if cancel.is_set():
+            raise InterruptedError()
+        progress(0.86 + 0.1 * i / len(views), f"Exporting camera {i + 1}/{len(views)}")
+        camera, image = camera_lines(i + 1, v, level)
+        cameras.append(camera)
+        images.extend([image, ""])
+        if settings.get("write_depth_maps", True):
+            depth_count += write_depth(depths, v)
+        sampled = v.mask
+        if stride > 1:
+            sampled = np.zeros_like(v.mask)
+            sampled[::stride, ::stride] = v.mask[::stride, ::stride]
+        indices = _seed_indices(v.depth, sampled, limit, settings.get("geometry_preset", "Balanced"))
+        if not indices.size:
+            continue
+        y, x = np.unravel_index(indices, v.depth.shape)
+        pixels = np.column_stack((x, y, np.ones(len(x))))
+        rays = pixels @ np.linalg.inv(v.K).T
+        world = (rays * v.depth[y, x, None]) @ v.c2w[:3, :3].T + v.c2w[:3, 3]
+        original = pixels @ np.linalg.inv(v.transform).T
+        keep = (original[:, :2] >= -0.5).all(1) & (original[:, :2] < np.array(v.size) - 0.5).all(1)
+        if support:
+            neighbors = [views[j] for j in (i - 2, i - 1, i + 1, i + 2) if 0 <= j < len(views)]
+            keep &= check_support(world, neighbors, support, settings.get("tolerance", 0.05), stats)
+        if not keep.any():
+            continue
+        if v.rgb is None:
+            u, t = np.floor(original[keep, :2] + 0.5).astype(int).T
+            with Image.open(v.path) as image:
+                rgb = np.asarray(image.convert("RGB"))[t, u]
+        else:
+            rgb = v.rgb[y[keep], x[keep]]
+        points.append(world[keep] @ level.T)
+        colors.append(rgb)
+    if not points:
+        raise ValueError("No valid points. Check confidence, masks, view overlap and depth tolerance.")
+    xyz, rgb = _downsample(np.concatenate(points), np.concatenate(colors), settings)
+    if not len(xyz) or not np.isfinite(xyz).all():
+        raise ValueError("Invalid or empty point cloud after filtering.")
+    if depth_count:
+        (depths / DEPTH_MARKER).write_text("float32 camera-Z depth in reconstruction units\n")
+    (sparse / "cameras.txt").write_text("\n".join(cameras) + "\n")
+    (sparse / "images.txt").write_text("\n".join(images) + "\n")
+    with (sparse / "points3D.txt").open("w") as f:
+        for j, ((x, y, z), (r, g, b)) in enumerate(zip(xyz, rgb), 1):
+            f.write(f"{j} {x:.10g} {y:.10g} {z:.10g} {r} {g} {b} 0\n")
+    stats["agreement"] = stats["agreed"] / stats["tested"] if stats["tested"] else None
+    metrics.update(points=len(xyz), depth_maps=depth_count, consistency=stats if support else None)

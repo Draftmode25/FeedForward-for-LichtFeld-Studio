@@ -5,16 +5,14 @@ from __future__ import annotations
 import os
 import csv
 import io
-import importlib
 import queue
 import shutil
 import subprocess
-import sys
 import threading
 from pathlib import Path
 from typing import Callable
 
-import lichtfeld as lf
+from .backends import MODELS
 
 
 GIB = 1024**3
@@ -24,10 +22,7 @@ RECOMMENDED_FREE_GIB = 20.0
 MINIMUM_VRAM_GIB = 8.0  # Nominal board capacity, not a published upstream minimum.
 MINIMUM_REPORTED_VRAM_GIB = 7.75  # Allow for memory reserved by the driver on 8 GiB cards.
 LOW_FREE_VRAM_GIB = 6.0
-LINGBOT_REVISION = "6d38be3d17a5ed926d6e1f9edc2eb23e9e7d94cf"
-LINGBOT_ARCHIVE_URL = f"https://github.com/Robbyant/lingbot-map-v2/archive/{LINGBOT_REVISION}.zip"
 Progress = Callable[[float, str], None]
-_added_site_packages: str | None = None
 
 
 class DependencyCheckError(RuntimeError):
@@ -44,7 +39,10 @@ def hardware_report() -> dict[str, object]:
     if not nvidia_smi and os.name == "nt":
         candidates = (
             Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe",
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe",
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+            / "NVIDIA Corporation"
+            / "NVSMI"
+            / "nvidia-smi.exe",
         )
         nvidia_smi = next((str(path) for path in candidates if path.is_file()), None)
     base: dict[str, object] = {
@@ -148,17 +146,19 @@ def _gpu_report(row: list[str]) -> dict[str, object]:
     elif supported is True:
         message = "; ".join(reasons)
     elif supported is False:
-        message = "Cannot run LingBot-Map: " + "; ".join(reasons) + "."
+        message = "Cannot run FeedForward: " + "; ".join(reasons) + "."
     else:
         message = "GPU found. PyTorch will verify its CUDA support, BF16 and available VRAM."
-    report.update({
-        "supported": supported,
-        "total_vram_gib": total_gib,
-        "free_vram_gib": free_gib,
-        "compute_capability": capability,
-        "bf16": bf16,
-        "message": message,
-    })
+    report.update(
+        {
+            "supported": supported,
+            "total_vram_gib": total_gib,
+            "free_vram_gib": free_gib,
+            "compute_capability": capability,
+            "bf16": bf16,
+            "message": message,
+        }
+    )
     return report
 
 
@@ -166,34 +166,43 @@ def _plugin_root() -> Path:
     return Path(__file__).resolve().parent
 
 
-def _python_in_venv() -> Path:
-    root = _plugin_root() / ".venv"
-    if os.name == "nt":
-        return root / "Scripts" / "python.exe"
-    return root / "bin" / "python"
+def environment(key):
+    # Reuse a working 0.2.8 environment without installing into this checkout.
+    old = Path.home() / ".lichtfeld/plugins/lingbot_map2_sfm/.venv"
+    root = Path.home() / ".lichtfeld/feedforward/envs" / MODELS[key].key
+    if key == "lingbot2" and not root.exists() and (old / "Lib/site-packages/lingbot_map2").is_dir():
+        return old
+    return root
 
 
-def activate_plugin_environment() -> None:
-    """Expose a venv created after LichtFeld loaded the plugin."""
-    global _added_site_packages
-    root = _plugin_root() / ".venv"
-    library = root / "Lib" if os.name == "nt" else root / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}"
-    packages = library / "site-packages"
-    if not packages.is_dir():
-        raise RuntimeError("The plugin's site-packages folder is missing after installation.")
-    entry = str(packages)
-    if entry not in sys.path:
-        sys.path.insert(0, entry)
-        _added_site_packages = entry
-    importlib.invalidate_caches()
+def interpreter(key):
+    return environment(key) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def deactivate_plugin_environment() -> None:
-    """Remove only the path added by the plugin after installation."""
-    global _added_site_packages
-    if _added_site_packages in sys.path:
-        sys.path.remove(_added_site_packages)
-    _added_site_packages = None
+def missing_dependencies(key, refine=False):
+    root = environment(key)
+    if not interpreter(key).is_file():
+        return ("Python environment",)
+    site = (
+        root / "Lib/site-packages"
+        if os.name == "nt"
+        else next((root / "lib").glob("python*/site-packages"), root)
+    )
+    spec = MODELS[key]
+    modules = spec.imports + (["pycolmap"] if refine else [])
+    missing = [name for name in modules if not (site / name).exists()]
+    if "huggingface_hub" not in missing and not (site / "huggingface_hub-2.7.0.dist-info").is_dir():
+        missing.append("Hugging Face Hub 2.7.0")
+    if spec.module not in missing:
+        revision = spec.revision
+        files = site.glob(spec.module + "*.dist-info/direct_url.json")
+        try:
+            verified = any(revision in file.read_text(encoding="utf-8") for file in files)
+        except (OSError, UnicodeError):
+            verified = False
+        if not verified:
+            missing.append("pinned " + spec.name)
+    return tuple(missing)
 
 
 def _free_bytes(path: Path) -> int:
@@ -205,8 +214,10 @@ def _free_bytes(path: Path) -> int:
 
 def storage_report(output_path: str = "") -> dict[str, object]:
     """Return live free space for package, model-cache and dataset volumes."""
-    plugin_root = _plugin_root()
-    cache_env = os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE") or os.environ.get("HF_HOME")
+    plugin_root = Path.home() / ".lichtfeld/feedforward"
+    cache_env = (
+        os.environ.get("HF_HUB_CACHE") or os.environ.get("HUGGINGFACE_HUB_CACHE") or os.environ.get("HF_HOME")
+    )
     cache_path = Path(cache_env).expanduser() if cache_env else Path.home() / ".cache" / "huggingface"
     output = Path(output_path).expanduser() if output_path else plugin_root
     package_free = _free_bytes(plugin_root)
@@ -225,10 +236,6 @@ def storage_report(output_path: str = "") -> dict[str, object]:
     }
 
 
-def _emit(progress: Progress, fraction: float, message: str) -> None:
-    progress(fraction, message)
-
-
 def _run(
     command: list[str],
     *,
@@ -239,8 +246,13 @@ def _run(
     stage: str,
 ) -> None:
     """Run a command without a shell and stream output while allowing cancel."""
+    env = os.environ.copy()
+    for name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_DEBUG", "HF_OIDC_RESOURCE"):
+        env.pop(name, None)
+    env.update(HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
     process = subprocess.Popen(
         command,
+        env=env,
         cwd=str(cwd),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -257,7 +269,7 @@ def _run(
             lines.put(line.rstrip())
         lines.put(None)
 
-    reader = threading.Thread(target=collect, name="lingbot-installer-output", daemon=True)
+    reader = threading.Thread(target=collect, name="feedforward-installer-output", daemon=True)
     reader.start()
     latest = ""
     finished_reading = False
@@ -276,122 +288,96 @@ def _run(
             finished_reading = True
         elif item:
             latest = item[-240:]
-            _emit(progress, fraction, f"{stage}: {latest}")
+            progress(fraction, f"{stage}: {latest}")
     reader.join(timeout=1)
     if cancel.is_set():
         raise InterruptedError("Dependency installation cancelled")
     if process.returncode:
-        raise RuntimeError(f"{stage} failed (exit code {process.returncode}). Last output: {latest or 'no package-manager output'}")
+        raise RuntimeError(
+            f"{stage} failed (exit code {process.returncode}). Last output: {latest or 'no package-manager output'}"
+        )
 
 
-def _uv_executable() -> Path:
-    try:
-        available = bool(lf.packages.is_uv_available())
-        uv_path = Path(lf.packages.uv_path()) if available else None
-    except Exception:
-        uv_path = None
-    if not uv_path or not uv_path.is_file():
-        raise RuntimeError("LichtFeld's bundled uv executable is unavailable. Repair the LichtFeld installation or install its uv tool before using this button.")
-    return uv_path
-
-
-def install_dependencies(cancel: threading.Event, progress: Progress) -> None:
-    """Install CUDA Torch and LingBot-Map requirements into this plugin's venv."""
+def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_python=None):
+    """Install the selected backend only. uv reuses its local wheel cache."""
+    spec = MODELS[key]
     report = hardware_report()
-    _emit(progress, 0.01, f"Hardware check for {report['name']}: {report['message']}")
+    progress(0.01, f"Checking {report['name']}. {report['message']}")
     if report["supported"] is False:
-        raise RuntimeError(str(report["message"]))
-    if cancel.is_set():
-        raise InterruptedError("Dependency installation cancelled")
+        raise RuntimeError(report["message"])
+    if uv is None:
+        import lichtfeld as lf
+
+        uv = lf.packages.uv_path()
+        host_python = lf.packages.embedded_python_path()
+    if not uv or not Path(uv).is_file():
+        raise RuntimeError("Repair LichtFeld's bundled uv package manager.")
+    python = interpreter(key)
     root = _plugin_root()
-    uv = _uv_executable()
-    python = _python_in_venv()
+
+    def run(args, fraction, stage):
+        if cancel.is_set():
+            raise InterruptedError()
+        progress(fraction, stage)
+        _run([str(uv), *args], cwd=root, cancel=cancel, progress=progress, fraction=fraction, stage=stage)
+
     if not python.is_file():
-        try:
-            host_python = str(lf.packages.embedded_python_path())
-        except Exception:
-            host_python = ""
         if not host_python or not Path(host_python).is_file():
-            raise RuntimeError("This plugin has no .venv and LichtFeld did not expose its embedded Python path. Run 'LichtFeld-Studio plugin create lingbot_map2_sfm' or repair plugin environments, then retry.")
-        _emit(progress, 0.02, "Creating the isolated plugin Python environment...")
-        _run([str(uv), "venv", str(root / ".venv"), "--python", host_python, "--no-managed-python", "--no-python-downloads"], cwd=root, cancel=cancel, progress=progress, fraction=0.03, stage="Create plugin environment")
-    version = subprocess.run([str(python), "--version"], capture_output=True, text=True, check=False)
-    if version.returncode:
-        raise RuntimeError(f"Could not run this plugin's Python environment: {version.stderr.strip()}")
-    version_text = (version.stdout or version.stderr).strip()
-    digits = version_text.rsplit(" ", 1)[-1].split(".")
-    try:
-        major, minor = int(digits[0]), int(digits[1])
-    except (IndexError, ValueError):
-        raise RuntimeError(f"Could not determine plugin Python version from: {version_text}")
-    if major != 3 or not 10 <= minor <= 13:
-        raise RuntimeError(f"Plugin environment uses {version_text}. LingBot dependencies need Python 3.10 to 3.13; Python 3.11 is the upstream recommendation.")
-
-    if cancel.is_set():
-        raise InterruptedError("Dependency installation cancelled")
-    _emit(progress, 0.05, "Installing PyTorch 2.8 with CUDA 12.8. This download can take several minutes...")
-    _run(
-        [str(uv), "pip", "install", "--python", str(python), "--index-url", "https://download.pytorch.org/whl/cu128", "torch==2.8.0"],
-        cwd=root, cancel=cancel, progress=progress, fraction=0.1, stage="PyTorch and CUDA runtime",
+            raise RuntimeError("LichtFeld's embedded Python was not found.")
+        run(
+            [
+                "venv",
+                str(environment(key)),
+                "--python",
+                str(host_python),
+                "--no-managed-python",
+                "--no-python-downloads",
+            ],
+            0.03,
+            "Creating isolated environment",
+        )
+    pip = ["pip", "install", "--python", str(python)]
+    torch = ["torch==2.8.0"]
+    if "torchvision" in spec.imports:
+        torch.append("torchvision==0.23.0")
+    run(
+        pip + ["--index-url", "https://download.pytorch.org/whl/cu128", *torch],
+        0.10,
+        "Installing CUDA 12.8 PyTorch wheels",
     )
-
-    if cancel.is_set():
-        raise InterruptedError("Dependency installation cancelled")
-    _emit(progress, 0.42, "Installing LingBot, FlashInfer, OpenCV, SciPy and model-loading packages...")
-    requirements = [
-        "numpy", "scipy>=1.11", "Pillow", "opencv-python>=4.8,<5", "einops",
-        "flashinfer-python==0.7.6.post1", "huggingface_hub>=0.25", "safetensors>=0.4.3",
+    cv = "opencv-python-headless" if key == "loopmap" else "opencv-python"
+    deps = [
+        "numpy<2" if key == "omega" else "numpy",
+        "scipy>=1.11",
+        "Pillow",
+        "einops",
+        cv + (">=4.8,<4.12" if key == "omega" else ">=4.8,<5"),
+        "safetensors>=0.4.3",
+        "huggingface_hub==2.7.0",
+        "tqdm",
     ]
+    if refine:
+        deps.append("pycolmap==3.13.0")
+    if key == "lingbot2":
+        deps.append("flashinfer-python==0.7.6.post1")
+    run(pip + ["--index-url", "https://pypi.org/simple", *deps], 0.48, "Installing inference dependencies")
+    run(pip + ["--no-deps", spec.archive], 0.78, "Installing pinned " + spec.name)
+    progress(0.94, "Checking imports and CUDA")
     _run(
-        [str(uv), "pip", "install", "--python", str(python), "--index-url", "https://pypi.org/simple", *requirements],
-        cwd=root, cancel=cancel, progress=progress, fraction=0.5, stage="LingBot dependencies",
+        [
+            str(python),
+            "-I",
+            "-X",
+            "utf8",
+            str(root / "worker.py"),
+            "check",
+            key,
+            "refine" if refine else "basic",
+        ],
+        cwd=root,
+        cancel=cancel,
+        progress=progress,
+        fraction=0.97,
+        stage=spec.name + " import check",
     )
-
-    if cancel.is_set():
-        raise InterruptedError("Dependency installation cancelled")
-    _emit(progress, 0.78, "Installing LingBot-Map 2 source from Robbyant's repository...")
-    _run(
-        [str(uv), "pip", "install", "--python", str(python), "--no-deps", LINGBOT_ARCHIVE_URL],
-        cwd=root, cancel=cancel, progress=progress, fraction=0.84, stage="LingBot-Map 2 package",
-    )
-
-    if cancel.is_set():
-        raise InterruptedError("Dependency installation cancelled")
-    _emit(progress, 0.96, "Checking imports in the plugin environment...")
-    _check_dependencies(python, root, progress)
-    if cancel.is_set():
-        raise InterruptedError("Dependency installation cancelled")
-    _emit(progress, 1.0, f"Dependencies verified. The first reconstruction downloads the model (~{MODEL_WEIGHTS_GIB:.1f} GiB) if needed.")
-
-
-def _check_dependencies(python: Path, root: Path, progress: Progress) -> None:
-    import_check = f"""import runpy, sys
-runpy.run_path(sys.argv[1])['load_windows_python_forwarder']()
-try:
-    import cv2
-except (ImportError, OSError) as exc:
-    raise SystemExit(f'OpenCV could not load. Check the Python and Windows runtime DLLs. {{type(exc).__name__}}: {{exc}}')
-import torch, numpy, scipy, PIL, flashinfer
-from lingbot_map2 import GCRStream
-if not torch.cuda.is_available():
-    raise SystemExit('PyTorch cannot use CUDA. Check that the NVIDIA driver supports the installed CUDA build.')
-if torch.cuda.get_device_capability(0)[0] < 8:
-    raise SystemExit('CUDA device 0 lacks native BF16. Select a supported NVIDIA GPU.')
-if torch.cuda.get_device_properties(0).total_memory < {MINIMUM_REPORTED_VRAM_GIB * GIB:.0f}:
-    raise SystemExit('CUDA device 0 is below the plugin VRAM floor. Select a GPU with at least {MINIMUM_VRAM_GIB:g} GiB.')
-print('torch', torch.__version__, 'CUDA', torch.version.cuda, 'GPU', torch.cuda.get_device_name(0), 'native BF16 available')
-print('flashinfer', flashinfer.__file__)
-print('lingbot_map2', GCRStream.__module__)
-print('opencv', cv2.__version__)
-"""
-    check = subprocess.run(
-        [str(python), "-X", "utf8", "-c", import_check, str(root / "native_runtime.py")],
-        cwd=root, capture_output=True, encoding="utf-8", errors="replace", check=False,
-    )
-    if check.returncode:
-        stderr = check.stderr.strip()
-        reason = stderr.splitlines()[-1] if stderr else f"Python exited with code {check.returncode}."
-        details = "\n".join(part for part in (check.stdout.strip(), stderr) if part)
-        raise DependencyCheckError(f"Dependency check failed. {reason}", details)
-    for line in check.stdout.splitlines():
-        _emit(progress, 0.99, line)
+    progress(1.0, spec.name + " dependencies ready")

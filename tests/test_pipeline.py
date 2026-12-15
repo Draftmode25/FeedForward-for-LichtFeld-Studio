@@ -1,0 +1,261 @@
+"""Run via python -m unittest discover -s tests from a backend environment."""
+
+import importlib.util
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import worker
+
+worker.bootstrap()
+import numpy as np
+from PIL import Image
+from scipy.spatial.transform import Rotation
+
+from feedforward.backends import MODELS, Result, View, validate
+from feedforward.backends.geometry import resize, view, checkpoint
+from feedforward.colmap import (
+    check_support,
+    source_K,
+    validate_views,
+    _rotation_to_quaternion,
+    prepare_masks,
+    _downsample,
+)
+from feedforward.pipeline import run_pipeline, trajectory
+from feedforward.extraction import probe_video, sample_rate, extract_frames
+from feedforward.refinement import refine, _solve
+from tools.compare import compare
+
+
+def quiet(*args):
+    pass
+
+
+class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        # Synthetic image fixtures never need the multi-GiB model cache.
+        model = patch("feedforward.pipeline.prepare_model")
+        model.start()
+        self.addCleanup(model.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.source = self.root / "input"
+        self.source.mkdir()
+        self.frames = []
+        for i in range(8):
+            path = self.source / f"frame_{i + 1:06d}.jpg"
+            Image.new("RGB", (96, 64), (i, 20, 200)).save(path)
+            self.frames.append(path)
+        self.K = np.array([[80.0, 0, 47.5], [0, 81, 31.5], [0, 0, 1.0]])
+        self.settings = dict(
+            MODELS["lingbot2"].options(),
+            input_path=str(self.source),
+            input_is_images=True,
+            point_budget=200,
+            output_dir=str(self.root / "out"),
+        )
+        self.cancel = threading.Event()
+
+    def views(self, frames=None):
+        views = []
+        for i, path in enumerate(frames or self.frames):
+            pose = np.eye(4)
+            pose[0, 3] = 0.08 * i
+            views.append(
+                View(
+                    path,
+                    path.name,
+                    (96, 64),
+                    np.eye(3),
+                    pose,
+                    self.K.copy(),
+                    np.full((64, 96), 3.0, np.float32),
+                    np.full((64, 96), 3.0),
+                )
+            )
+        return views
+
+    def test_sampling_rate_and_fractional_source(self):
+        self.assertEqual(sample_rate(6, 60, 120), 2)
+        self.assertEqual(sample_rate(6, 10, 120, 4), 4)
+        self.assertEqual(sample_rate(2.75, None, 120), 2.75)
+        with (
+            patch("feedforward.extraction.shutil.which", return_value="ffprobe"),
+            patch("feedforward.extraction.subprocess.run") as probe,
+        ):
+            probe.return_value.stdout = (
+                '{"streams":[{"avg_frame_rate":"30000/1001"}],"format":{"duration":"6.0"}}'
+            )
+            self.assertEqual(probe_video(self.source, allow_opencv=False), (6.0, 30000 / 1001))
+        for bad in (0, -1, float("nan"), 61):
+            with self.assertRaisesRegex(ValueError, "FPS"):
+                validate(dict(self.settings, input_is_images=False, fps=bad))
+
+    def test_presets(self):
+        for spec in MODELS.values():
+            for i in range(3):
+                validate(spec.options(i))
+        with self.assertRaises(ValueError):
+            validate(dict(MODELS["loopmap"].options(), resolution=401))
+
+    def test_world_to_camera_and_quaternion(self):
+        for angle in ([4, -8, 52], [180, 0, 0], [0, 180, 0], [0, 0, 180]):
+            R = Rotation.from_euler("xyz", angle, degrees=True).as_matrix()
+            q = _rotation_to_quaternion(R)
+            np.testing.assert_allclose(Rotation.from_quat([*q[1:], q[0]]).as_matrix(), R, atol=1e-10)
+            W = np.eye(4)
+            W[:3, :3], W[:3, 3] = R, (1, 2, -3)
+            v = view(
+                self.frames[0], np.eye(3), W[:3], self.K, np.ones((64, 96)), None, (96, 64), inverse=True
+            )
+            np.testing.assert_allclose(v.c2w @ W, np.eye(4), atol=1e-10)
+
+    def test_odd_crop_padding_and_half_resolution_depth(self):
+        for dx, dy in ((-8, -3), (7, 5)):
+            T = resize(53 / 96, 39 / 64, dx, dy)
+            v = view(self.frames[0], T, np.eye(4), T @ self.K, np.ones((16, 24)), None, (48, 32))
+            np.testing.assert_allclose(source_K(v), self.K)
+            validate_views([v], self.frames[:1])
+
+    def test_loopmap_fp32_rebase_and_invalid_projective_row(self):
+        pose = np.eye(4, dtype=np.float32)
+        pose[:3, 3] = [1, 2, 3]
+        pose[3] += np.array([-5.1e-8, -1.5e-9, -3e-8, 1.19e-7])
+
+        def make_view():
+            return view(self.frames[0], np.eye(3), pose, self.K, np.ones((64, 96)), None, (96, 64))
+
+        v = make_view()
+        validate_views([v], self.frames[:1])
+        np.testing.assert_array_equal(v.c2w[3], [0, 0, 0, 1])
+        np.testing.assert_array_equal(v.c2w[:3], pose[:3])
+        pose[3, 0] = 0.001
+        with self.assertRaisesRegex(ValueError, "Invalid camera pose"):
+            validate_views([make_view()], self.frames[:1])
+
+    def test_invalid_pose_and_calibration(self):
+        for key in ("pose", "focal", "order", "confidence"):
+            views = self.views()
+            if key == "pose":
+                views[0].c2w[0, 0] = -1
+            if key == "focal":
+                views[0].K[0, 0] = 0
+            if key == "order":
+                views.reverse()
+            if key == "confidence":
+                views[0].confidence = np.zeros((1, 2))
+            with self.assertRaises(ValueError):
+                validate_views(views, self.frames)
+
+    def test_occlusion_and_duplicate_front_wall(self):
+        v = self.views()[0]
+        prepare_masks([v], {}, {})
+        stats = dict(agreed=0, occluded=0, tested=0, unverified=0)
+        xyz = np.array(
+            [[0.0, 0.0, 3.0], [0.0, 0.0, 2.0], [0.0, 0.0, 4.0], [10.0, 0.0, 2.0], [0.0, 0.0, -1.0]]
+        )
+        keep = check_support(xyz, [v], 1, 0.03, stats)
+        np.testing.assert_array_equal(keep, [True, False, True, True, True])
+        self.assertEqual(stats, dict(agreed=1, occluded=1, tested=2, unverified=3))
+
+    def test_mask_confidence_and_voxel(self):
+        v = self.views()[0]
+        mask = np.zeros((64, 96), np.uint8)
+        mask[:, :30] = 255
+        Image.fromarray(mask).save(self.root / (v.path.stem + ".png"))
+        v.confidence[40, 40] = 0.5
+        prepare_masks([v], dict(conf_threshold=1.0, mask_dir=str(self.root)), {})
+        self.assertEqual(int(v.mask.sum()), (96 - 30) * 64 - 1)
+        xyz = np.array([[0.0, 0.0, 0.0], [0.1, 0.1, 0.1], [2.0, 2.0, 2.0]])
+        out, rgb = _downsample(xyz, xyz, dict(voxel=0.2, point_budget=5))
+        self.assertEqual(len(out), 2)
+        np.testing.assert_allclose(rgb, out)
+
+    def test_no_evidence_no_adjustment_and_jump(self):
+        views = self.views()
+        views[4].c2w[0, 3] += 10
+        self.assertTrue(trajectory(views)["possible_jumps"])
+        self.assertFalse(refine(views, self.cancel, quiet)["applied"])
+
+    @unittest.skipUnless(importlib.util.find_spec("pycolmap"), "optional PyCOLMAP")
+    def test_bundle_adjustment(self):
+        views = self.views()
+        rng = np.random.default_rng(1)
+        tracks = []
+        for xyz in rng.uniform([-0.4, -0.3, 2.6], [0.4, 0.3, 4.0], (50, 3)):
+            obs = []
+            for i, v in enumerate(views):
+                p = self.K @ (xyz - v.c2w[:3, 3])
+                obs.append((i, p[:2] / p[2]))
+            tracks.append((xyz, obs))
+        views[3].c2w[1, 3] = 0.01
+        report = _solve(views, tracks)
+        self.assertTrue(report["applied"])
+        self.assertLess(report["after_px"], report["before_px"])
+        self.assertAlmostEqual(views[3].c2w[1, 3], 0.0, places=4)
+
+    def test_pipeline_replay_and_reuse(self):
+        def fake(frames, settings, cancel, progress, metrics):
+            metrics.update(inference_seconds=0.1, peak_allocated_gib=1.0)
+            return Result(self.views(frames), {})
+
+        with patch("feedforward.pipeline.infer", side_effect=fake) as backend:
+            a = run_pipeline(self.settings, self.cancel, quiet)
+            self.assertEqual(run_pipeline(self.settings, self.cancel, quiet), a)
+            self.assertEqual(backend.call_count, 1)
+            b = run_pipeline(dict(self.settings, **MODELS["lingbot1"].options()), self.cancel, quiet)
+            self.assertNotEqual(a, b)
+            self.assertEqual(len(list(compare([a, b]))), 2)
+            self.assertEqual(len(list((b / "depths").glob("*.tiff"))), 8)
+            self.assertEqual((b / "images" / self.frames[0].name).read_bytes(), self.frames[0].read_bytes())
+            (b / "images" / self.frames[0].name).write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                list(compare([a, b]))
+            if importlib.util.find_spec("pycolmap"):
+                import pycolmap
+
+                rec = pycolmap.Reconstruction(str(a / "sparse/0"))
+                self.assertEqual((rec.num_images(), rec.num_points3D()), (8, 200))
+                np.testing.assert_allclose(rec.camera(1).params, [80, 81, 48, 32])
+                np.testing.assert_allclose(rec.image(2).projection_center(), [0.08, 0, 0], atol=1e-7)
+
+    def test_malformed_export_never_reused(self):
+        def fake(frames, *args):
+            return Result(self.views(frames), {})
+
+        with patch("feedforward.pipeline.infer", side_effect=fake):
+            a = run_pipeline(self.settings, self.cancel, quiet)
+            (a / "sparse/0/images.txt").write_text("truncated")
+            b = run_pipeline(self.settings, self.cancel, quiet)
+            self.assertNotEqual(a, b)
+            self.assertEqual((a / "sparse/0/images.txt").read_text(), "truncated")
+            self.assertEqual(len((b / "sparse/0/images.txt").read_text().splitlines()), 16)
+
+    def test_failed_job_cleanup(self):
+        with patch("feedforward.pipeline.infer", side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                run_pipeline(self.settings, self.cancel, quiet)
+        self.assertFalse(list((self.root / "out").iterdir()))
+        self.assertTrue(all(p.exists() for p in self.frames))
+
+    def test_reject_mismatched_checkpoint(self):
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            checkpoint(dict(backend="loopmap", checkpoint=str(self.frames[0])))
+
+    def test_blur_rejection(self):
+        with self.assertRaisesRegex(ValueError, "usable frames"):
+            extract_frames(
+                self.source,
+                self.root / "out",
+                is_image_dir=True,
+                fps=3,
+                blur_filter=True,
+                blur_threshold=10,
+                max_frames=8,
+                cancel=self.cancel,
+                progress=quiet,
+            )

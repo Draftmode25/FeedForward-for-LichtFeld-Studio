@@ -1,46 +1,108 @@
-# LingBot-Map 2 for LichtFeld Studio
+# FeedForward for LichtFeld Studio
 
-Reconstruct a video or image sequence into a COLMAP dataset. Open the cameras,
-initial point cloud, and optional depth maps in LichtFeld Studio for Gaussian
-splat training.
+Turn a video or ordered photos into a COLMAP scene for Gaussian splatting.
+Choose a streaming, global or iterative backend, inspect the reconstructed
+cameras and point cloud in LichtFeld, then start training when ready.
 
-## Why use LingBot-Map 2?
+**Version 0.3.7**. See the [installation and model setup guide](SETUP.md)
+for screenshots, access requests and troubleshooting.
 
-- **Faster path from footage to training.** LingBot-Map estimates camera poses,
-  intrinsics, and depth as frames arrive, skipping the separate feature matching
-  and bundle adjustment steps used by conventional structure from motion (SfM).
-  This can shorten reconstruction time, depending on the input, hardware,
-  and settings. [LingBot-Map streaming workflow](https://github.com/Robbyant/lingbot-map-v2)
-- **Useful for indoor walkthroughs.** Plain walls and other low-texture surfaces
-  can make traditional feature matching unreliable. LingBot-Map predicts dense
-  depth from the image sequence, which gives the plugin more geometry to draw
-  from when building the initial point cloud. [COLMAP capture guidance](https://colmap.readthedocs.io/en/stable/tutorial.html#structure-from-motion) · [Robbyant's apartment reconstruction](https://github.com/Robbyant/lingbot-map-v2#example-reconstructions)
-- **Train in LichtFeld Studio.** The plugin opens the reconstructed cameras and
-  point cloud as a standard COLMAP dataset. Optional depth maps can provide
-  additional supervision in LichtFeld builds that support depth loss.
+## Choose a model
+
+| Backend | Good starting use | Balanced frame ceiling | Access |
+| --- | --- | ---: | --- |
+| [LingBot-Map 1.0](https://github.com/Robbyant/lingbot-map) | Legacy streaming with PyTorch SDPA | 320 | Public, Apache-2.0 |
+| [LingBot-Map 2.0](https://github.com/Robbyant/lingbot-map-v2) | Fast causal streaming and longer walks. No GCR or global loop correction | 1,200 | Public, CC BY-NC 4.0 plus component terms |
+| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega) | One global pass on a compact set of overlapping views | 64 | Gated, FAIR noncommercial research |
+| [LoopMap](https://github.com/facebookresearch/loopmap) | Iterative alignment from the original images with optional CPU offload | 120 | Gated, FAIR noncommercial research |
+
+On first use, **Iterative** selects **LoopMap** and **Feed-forward**
+defaults to **VGGT-Omega**. LoopMap always uses its built-in VGGT-Omega
+network. Switch to **Feed-forward** to choose among all three models.
+FeedForward remembers your model choices across launches.
+
+With LoopMap access, you can run it without a separate VGGT-Omega
+installation or approval. Only the
+active model is installed and run.
+
+### Camera coverage
+
+Choose **Low** (1 FPS), **Medium** (3 FPS, default), **Dense** (6 FPS) or
+**Custom** (0.1 to 60 FPS) for video. Dense can help during fast turns.
+The source frame rate and maximum frame count still limit usable views.
+See [coverage and frame limits](SETUP.md#camera-coverage) for examples.
+
+Neural inference can shorten the route from footage to training by predicting
+poses and dense depth directly. Indoor walls may have few feature matches.
+Prediction can add coverage there, but ambiguous surfaces can still produce
+drift, duplicated walls or floaters. Evaluation should include camera motion,
+overlap, depth agreement and held-out views. A denser cloud alone tells you
+little about accuracy. Scale is relative.
+
+### Skip blurry frames
+
+Turn on **Skip blurry frames** to filter candidate images before reconstruction.
+**Min. sharpness score** starts at 50. At that setting, a score of 49 is
+skipped and 50 passes the blur check. This is the variance of the grayscale
+Laplacian, a measure of edge detail. It can exceed 100 and is not a percentage.
+
+Raise the minimum if blurry images remain. Lower it or disable filtering if
+you lose useful views, especially on plain walls. Resolution, texture and
+noise affect the score. Compare a short clip from the same camera before
+applying a threshold to a long walkthrough.
+
+### Model quality
+
+Start with **Balanced**. **Fast** reduces computation and the frame budget.
+**High Quality** increases the budget or model effort where available.
+[Compare the backend settings](SETUP.md#model-quality) before increasing
+quality on a GPU with limited memory.
+
+Select **Custom (edit advanced settings)** to open **Advanced model settings**
+automatically. This keeps your current values. For example, change LoopMap's
+maximum passes or VGGT-Omega's inference resolution. Editing those settings
+also selects Custom. Choosing a named preset restores its defaults and resets
+**Maximum processed frames** to **Automatic**. To set your own ceiling,
+choose the preset first, then select **Custom** under **Maximum processed frames**.
 
 ## Quick install
 
-Use LichtFeld Studio 0.4.2 or newer with plugin API 1. Reconstruction requires
-an NVIDIA CUDA GPU with native BF16 support. The plugin checks for at least
-8 GiB VRAM and recommends 16 GiB. Allow about 20 GiB of free disk space for setup.
-
-1. Click the puzzle-piece icon in LichtFeld Studio's left toolbar to open the
-   **Plugin Marketplace**.
-2. Expand **GitHub URL or shorthand**, paste the URL below, then click **Install**.
+1. In LichtFeld Studio 0.4.2 or newer, open **Plugin Marketplace** from the
+   puzzle-piece icon. Paste the repository
+   URL under **GitHub URL or shorthand** and click **Install**.
 
    ```text
-   https://github.com/Draftmode25/LingBot-Map-2_for_LichtFeld_Studio
+   https://github.com/Draftmode25/feedforward
    ```
 
-3. Load **LingBot-Map-2** if it is inactive, then open its **LingBot-Map 2** tab.
-4. In **Reconstruct**, choose a video or image folder and an output folder. Click
-   **Extract, Reconstruct & Load**. The plugin installs missing dependencies
-   and downloads the default model weights on the first run. Once the dataset
-   opens, start training in LichtFeld.
+2. Load **Feed Forward**, select a backend in **Reconstruct**, then choose
+   a video or image folder and output parent. Start with **Balanced**.
+3. For either LingBot model, **Extract, Reconstruct & Load** installs missing
+   packages and fetches the public checkpoint automatically. For LoopMap or
+   VGGT-Omega, complete **Setup** below first.
+4. Inspect the imported COLMAP scene before starting training.
 
-Use **Setup** for hardware and storage checks, the upstream license, and
-manual dependency installation or repair.
+### Gated models
+
+Select the model in **Setup**, read the restrictions and install any missing
+dependencies. Click **Sign in to Hugging Face** to display a large one-time
+code at the top of **Setup**. Choose **Copy code** if you want to paste it,
+then **Open Hugging Face**. Enter the code there and return to LichtFeld.
+Setup detects an existing Hub session when a gated download is needed.
+
+Use **Request Access** to review the official terms for
+[LoopMap](https://huggingface.co/facebook/loopmap) or
+[VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega) and submit your
+request on Hugging Face. Each model requires separate approval. The local
+reminder only records your understanding. After approval choose **Check
+Access**, **Download Model**, then **Choose input for LoopMap** or
+**Go to Reconstruct** for VGGT-Omega. No terminal or
+manual file transfer is required. See [account, token and offline options](SETUP.md#model-access).
+
+Windows target: NVIDIA CUDA with native BF16, at least 8 GiB nominal VRAM
+for the plugin check, 16 GiB recommended. A specific run may require more.
+Budget about 20 GiB free for a first setup plus dataset space. LingBot 2
+also needs the CUDA toolkit and a compatible MSVC x64 build environment.
 
 ## Documentation
 
@@ -62,11 +124,38 @@ Compatibility updates and support are best effort.
 I developed this plugin with substantial assistance from OpenAI Codex. The
 plugin is provided as is, without warranty, to the extent permitted by
 applicable law. Use it at your own risk and keep backups of important work.
-See the [GPL-3.0 license](LICENSE) for the warranty and liability terms.
+See the [license](LICENSE) for the warranty and liability terms.
 
-## License & Third-Party Attribution
+## License
 
-The original plugin wrapper is licensed under [GPL-3.0-only](LICENSE).
+FeedForward for LichtFeld Studio is a free, source-available plugin intended for personal, educational, research and other non-commercial purposes.
+
+The original plugin and integration code are licensed under the **PolyForm Noncommercial License 1.0.0**. See the [LICENSE](LICENSE) file for the complete terms.
+
+### Third-party models and dependencies
+
+This plugin acts as an independent integration layer for third-party reconstruction frameworks, including LingBot-Map, LingBot-Map 2.0, VGGT-Omega and LoopMap.
+
+Third-party source code and pretrained model weights are not bundled with or redistributed as part of this repository. They are obtained directly from their respective official sources during installation or backend setup.
+
+Each external model and dependency remains subject to its respective license, terms of use and access requirements. Users are responsible for complying with all applicable third-party licensing conditions.
+
+The license of this plugin does not grant additional rights to any third-party software or model weights.
+
+For further information and attribution, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This project is independently developed and is not officially affiliated with the developers of LichtFeld Studio or the integrated reconstruction models.
+
+### Model restrictions and previous versions
+
+Earlier versions distributed under GPL-3.0 remain available under their original terms.
+LichtFeld Studio is a separately distributed host. This repository grants no
+permission to redistribute a combined application under PolyForm.
+
+Robbyant lists LingBot-Map 1.0 under Apache-2.0. Meta's VGGT-Omega and
+LoopMap materials and results are restricted to noncommercial research under
+their respective FAIR licenses, including acceptable use and attribution
+requirements. Review each official model card before using it.
 
 The Robbyant Team licenses its original LingBot-Map 2.0 code and Base Streaming
 weights under [CC BY-NC 4.0](LICENSES/CC-BY-NC-4.0.txt). Components incorporated
@@ -84,6 +173,6 @@ and [VapourSynth](https://github.com/vapoursynth/vapoursynth) (LGPL-2.1).
 LichtFeld is the required host. VapourSynth is an optional external tool for
 preparing input video.
 
-In LichtFeld, open **Setup**, then **LingBot License**, to read the upstream
+In LichtFeld, open **Setup**, then **Licenses and notices**, to read the upstream
 license and notices. See [Third-Party Notices](THIRD_PARTY_NOTICES.md) for source
 and license links.

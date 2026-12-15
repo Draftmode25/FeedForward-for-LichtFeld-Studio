@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.3.7
+
+- Explain the minimum sharpness score and open Advanced model settings when selecting Custom model quality.
+- Publish the multi-model FeedForward plugin under PolyForm Noncommercial 1.0.0 for original code. Earlier GPL grants remain unchanged.
+- Update the Marketplace URL to Draftmode25/feedforward.
+
+## 0.3.6 (local preview)
+
+- Shorten the displayed plugin name to Feed Forward and stabilize the reconstruction layout.
+- Group frame sampling controls, add Automatic and Custom frame limits and move optional camera refinement to the bottom.
+
+## 0.3.5 (local preview)
+
+- Show only VGGT-Omega for LoopMap on Reconstruct. Keep the last independent
+  model selection when switching back to Feed-forward.
+
+## 0.3.4 (local preview)
+
+- Keep the Feedforward model preference in Reconstruct and simplify Setup.
+- Group the Custom FPS field directly below Camera coverage.
+
+## 0.3.3 (local preview)
+
+- Add Low, Medium, Dense and Custom video sampling with a coverage preview.
+- Account for the source frame rate and warn when the frame budget limits coverage.
+- Start with LoopMap and remember the separate feed-forward model, initially VGGT-Omega.
+
+## 0.3.2 (local preview)
+
+- Show the one-time code in a large sign-in panel before opening the browser.
+- Group model choices by reconstruction method in Setup and Reconstruct.
+- Document model installation, separate access requests and LoopMap input.
+- Handle float32 rounding in the homogeneous row of valid camera poses.
+
+## 0.3.1 (local preview)
+
+- Guide gated model setup through Hub device sign-in, masked read tokens,
+  official license pages, individual requests and per-file access checks.
+- Verify pinned checkpoint sizes and hashes, reuse the Hub cache, and
+  support background downloads, cancellation, repair and offline checks.
+- Keep account credentials separate from scene settings and diagnostics.
+
+## 0.3.0 (local preview)
+
+- Rename the plugin FeedForward and keep the legacy panel identifier.
+- Isolate four selectable backends, pin official source and checkpoint revisions,
+  and keep model dependencies in per-backend worker environments.
+- Track each training image and its pixel transform, correct COLMAP center
+  coordinates and write per-run measurements for reproducible comparisons.
+- Add adaptive sampling, masks, voxel and outlier filters, depth agreement tests,
+  and optional pose adjustment with verified SIFT tracks.
+- Preserve depth, normal generation, auto-level, timing, manual dataset opening
+  and the small post-import viewport settings.
+
 ## 0.2.8
 
 - Install missing dependencies from **Extract, Reconstruct & Load** and

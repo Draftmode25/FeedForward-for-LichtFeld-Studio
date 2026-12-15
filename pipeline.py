@@ -1,103 +1,246 @@
-"""Orchestrate extraction, inference, COLMAP export and GPU teardown."""
+"""Model-independent orchestration. Heavy modules are imported by the worker only."""
 
 from __future__ import annotations
 
-import threading
+import gc
+import hashlib
+import importlib
+import json
 from pathlib import Path
-import re
-from typing import Any, Callable
+import tempfile
+from time import monotonic
 
-from .colmap import DEPTH_MARKER, export_colmap
-from .extraction import extract_frames
-from .reconstruction import run_streaming
-
-
-Progress = Callable[[float, str], None]
+from .backends import Backend, MODELS, Progress, estimate_gib, validate
+from .extraction import extract_frames, IMAGE_EXTENSIONS
 
 
-def is_link(path: Path) -> bool:
+def is_link(path):
     return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
 
 
-def partial_output_files(output: Path) -> list[Path]:
-    """Identify files a retry can replace, rejecting everything else."""
-    allowed = {
-        ("images",): r"frame_\d{6}\.jpg",
-        ("sparse", "0"): r"cameras\.txt|images\.txt|points3D\.txt",
-        ("depths",): rf"frame_\d{{6}}\.(tiff|tmp)|{re.escape(DEPTH_MARKER)}",
-    }
-    directories = {("sparse",), *allowed}
+def signature(s):
+    """Reuse only identical jobs. No source paths or credentials go into reports."""
     files = []
-    for item in output.rglob("*"):
-        relative = item.relative_to(output)
-        if is_link(item):
-            raise FileExistsError(f"Refusing to follow a link in a partial dataset: {item}")
-        if item.is_dir() and relative.parts in directories:
+    for key in ("input_path", "checkpoint", "config", "mask_dir"):
+        if not s.get(key):
             continue
-        pattern = allowed.get(relative.parts[:-1])
-        if not item.is_file() or not pattern or not re.fullmatch(pattern, item.name, re.IGNORECASE):
-            raise FileExistsError(f"Refusing to overwrite an unrecognized output item: {item}")
-        files.append(item)
-    return files
+        p = Path(s[key]).expanduser()
+        items = sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXTENSIONS) if p.is_dir() else [p]
+        for item in items:
+            stat = item.stat()
+            files.append((str(item.resolve()), stat.st_size, stat.st_mtime_ns))
+    spec = MODELS[s["backend"]]
+    payload = [
+        {k: v for k, v in s.items() if k not in ("output_dir", "offline", "fresh")},
+        files,
+        spec.revision,
+        spec.weights_revision,
+        1,
+    ]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
-def run_pipeline(settings: dict[str, Any], cancel: threading.Event, progress: Progress) -> Path:
-    """Produce or safely retry the per-input dataset directory."""
-    if int(settings["point_budget"]) < 1:
-        raise ValueError("Initial point budget must be a positive integer.")
-    if float(settings["conf_threshold"]) < 0:
-        raise ValueError("Depth confidence threshold cannot be negative.")
-    destination = Path(settings["output_dir"]).expanduser()
-    if is_link(destination):
-        raise FileExistsError(f"Choose a dataset output folder that is not a link: {destination}")
-    output = destination.resolve()
-    sparse0 = output / "sparse" / "0"
-    if all((sparse0 / name).is_file() for name in ("cameras.txt", "images.txt", "points3D.txt")):
-        raise FileExistsError(f"Output already contains a COLMAP dataset: {output}")
-    images = output / "images"
+SPARSE_FILES = ("cameras.txt", "images.txt", "points3D.txt")
+
+
+def digest(path):
+    state = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            state.update(block)
+    return state.hexdigest()
+
+
+def _intact(path, record, cancel):
+    """Avoid silently reopening modified, truncated or mixed camera sets."""
+    sparse = path / "sparse/0"
+    if not record["frames"] or len(record["frames"]) != record["image_count"]:
+        return False
+    for name in SPARSE_FILES:
+        if (sparse / name).with_suffix(".bin").exists() or digest(sparse / name) != record["sparse_hashes"][
+            name
+        ]:
+            return False
+    for index, row in enumerate(record["frames"], 1):
+        if cancel is not None and cancel.is_set():
+            raise InterruptedError()
+        name = f"frame_{index:06d}.jpg"
+        if name != row["image"] or digest(path / "images" / name) != row["sha256"]:
+            return False
+    return len(list((path / "depths").glob("*.tiff"))) == record["depth_maps"]
+
+
+def destination(parent, name, fingerprint, fresh, cancel=None):
+    import re
+
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "reconstruction"
+    if Path(name).is_reserved():
+        name = "_" + name
+    n = 1
+    while True:
+        path = parent / (name if n == 1 else f"{name}_{n:02d}")
+        if not is_link(path):
+            if not path.exists():
+                return path
+            if not fresh and (path / "images").is_dir():
+                try:
+                    record = json.loads((path / "feedforward.json").read_text(encoding="utf8"))
+                    if record["signature"] == fingerprint and _intact(path, record, cancel):
+                        return path
+                except InterruptedError:
+                    raise
+                except (OSError, ValueError, TypeError, KeyError):
+                    pass
+        n += 1
+
+
+def infer(frames, settings, cancel, progress, metrics):
+    import torch
+
+    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8:
+        raise RuntimeError("A CUDA GPU with native BF16 is required.")
+    torch.cuda.reset_peak_memory_stats()
+    free, total = torch.cuda.mem_get_info()
+    if total < 7.75 * 2**30:
+        raise RuntimeError("Use a CUDA device with at least 8 GiB nominal VRAM.")
+    estimate = estimate_gib(settings, len(frames))
+    metrics.update(estimated_gib=estimate, free_gib=free / 2**30, gpu=torch.cuda.get_device_name())
+    progress(
+        0.20, f"Estimated {estimate:.1f} GiB, {free / 2**30:.1f} GiB free. No automatic quality reductions."
+    )
+    spec = MODELS[settings["backend"]]
+    settings = dict(settings, offline=True)
+    reconstruct: Backend = importlib.import_module(f".backends.{spec.key}", __package__).reconstruct
+    start = monotonic()
+    try:
+        result = reconstruct(frames, settings, cancel, progress)
+        torch.cuda.synchronize()
+        metrics.update(
+            inference_seconds=monotonic() - start,
+            peak_allocated_gib=torch.cuda.max_memory_allocated() / 2**30,
+            peak_reserved_gib=torch.cuda.max_memory_reserved() / 2**30,
+            diagnostics=result.diagnostics,
+            scale=result.scale,
+        )
+        return result
+    except torch.cuda.OutOfMemoryError:
+        raise RuntimeError(
+            "CUDA ran out of memory. Reduce frame count or resolution, close GPU apps, "
+            "or enable LoopMap CPU offload."
+        ) from None
+    finally:
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+def trajectory(views):
+    import numpy as np
+
+    centers = np.stack([v.c2w[:3, 3] for v in views])
+    steps = np.linalg.norm(np.diff(centers, axis=0), axis=1)
+    median = float(np.median(steps))
+    return dict(
+        median_step=median,
+        max_step=float(steps.max()),
+        possible_jumps=(np.flatnonzero(steps > max(1e-8, 10 * median)) + 2).tolist(),
+        stationary=bool(steps.max() < 1e-8),
+    )
+
+
+def prepare_model(settings, cancel, progress):
+    from .model_access import execute
+
+    result = execute(dict(settings, setup_action="prepare"), None, cancel, lambda f, m: progress(0.04 * f, m))
+    if not result["ready"]:
+        raise RuntimeError(result["message"])
+
+
+def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
+    from .colmap import export_colmap, validate_views
+
+    start = monotonic()
+    validate(settings)
+    spec = MODELS[settings["backend"]]
+    source = Path(settings["input_path"]).expanduser()
+    parent = Path(settings["output_dir"]).expanduser().resolve()
+    parent.mkdir(parents=True, exist_ok=True)
+    fingerprint = signature(settings)
+    name = source.name if settings["input_is_images"] else source.stem
+    output = destination(parent, name, fingerprint, settings.get("fresh", False), cancel)
     if output.exists():
-        for item in partial_output_files(output):
-            item.unlink()
-    frames = extract_frames(
-        settings["input_path"], images,
-        is_image_dir=bool(settings["input_is_images"]),
-        fps=float(settings["fps"]),
-        blur_filter=bool(settings["blur_filter"]),
-        blur_threshold=float(settings["blur_threshold"]),
-        max_frames=int(settings["max_frames"]),
-        cancel=cancel,
-        progress=progress,
-    )
-    if cancel.is_set():
-        raise InterruptedError("Cancelled before model loading")
-    records, width, height = run_streaming(
-        frames,
-        model_source=settings["model_source"],
-        checkpoint=settings["checkpoint"],
-        config=settings["config"],
-        offline=bool(settings["offline"]),
-        keyframe_interval=int(settings["keyframe_interval"]),
-        cancel=cancel,
-        progress=progress,
-    )
-    if cancel.is_set():
-        raise InterruptedError("Cancelled before COLMAP export")
-    point_count, depth_count = export_colmap(
-        output,
-        frames,
-        records,
-        point_budget=int(settings["point_budget"]),
-        confidence_threshold=float(settings["conf_threshold"]),
-        processed_width=width,
-        processed_height=height,
-        write_depth_maps=bool(settings.get("write_depth_maps", True)),
-        auto_level=bool(settings.get("auto_level", True)),
-        geometry_preset=settings.get("geometry_preset", "Balanced"),
-    )
-    details = f"Wrote COLMAP cameras, poses and {point_count:,} initial points"
-    if settings.get("write_depth_maps", True):
-        details += f" plus {depth_count:,} confidence-filtered depth maps"
-    if settings.get("auto_level", True):
-        details += ". Aligned camera up with the viewport vertical."
-    progress(0.98, details)
+        progress(0.99, "Opening matching reconstruction")
+        return output
+    # Public models retain first-run downloads. Gated downloads are explicit
+    # Setup actions. No account is used by the inference process.
+    prepare_model(settings, cancel, progress)
+    ids = []
+    with tempfile.TemporaryDirectory(prefix=".feedforward-", dir=staging or parent) as folder:
+        stage = Path(folder)
+        frames = extract_frames(
+            source,
+            stage / "images",
+            is_image_dir=settings["input_is_images"],
+            fps=settings.get("fps", 3.0),
+            blur_filter=settings.get("blur_filter", False),
+            blur_threshold=settings.get("blur_threshold", 50.0),
+            max_frames=settings["max_frames"],
+            minimum=spec.minimum,
+            adaptive=settings.get("adaptive", False),
+            source_ids=ids,
+            cancel=cancel,
+            progress=progress,
+        )
+        if cancel.is_set():
+            raise InterruptedError()
+        settings_public = {
+            k: v
+            for k, v in settings.items()
+            if k not in ("input_path", "output_dir", "checkpoint", "config", "mask_dir")
+        }
+        metrics = dict(
+            signature=fingerprint,
+            settings=settings_public,
+            backend=spec.key,
+            revision=spec.revision,
+            weights_revision="local" if settings.get("checkpoint") else spec.weights_revision,
+            masked=bool(settings.get("mask_dir")),
+            image_count=len(frames),
+            refinement=None,
+        )
+        result = infer(frames, settings, cancel, progress, metrics)
+        if cancel.is_set():
+            raise InterruptedError()
+        views = result.views
+        validate_views(views, frames)
+        for v, identifier in zip(views, ids, strict=True):
+            v.source_id = identifier
+        if settings.get("refine"):
+            from .refinement import refine
+
+            metrics["refinement"] = refine(views, cancel, progress)
+            validate_views(views, frames)
+        metrics["trajectory"] = trajectory(views)
+        export_colmap(stage, result, settings, cancel, progress, metrics)
+        metrics["sparse_hashes"] = {n: digest(stage / "sparse/0" / n) for n in SPARSE_FILES}
+        metrics["frames"] = [
+            dict(
+                image=v.path.name,
+                source=v.source_id,
+                size=v.size,
+                sha256=digest(v.path),
+                source_to_depth=v.transform.tolist(),
+                grid=list(v.depth.shape[::-1]),
+            )
+            for v in views
+        ]
+        metrics["duration_seconds"] = monotonic() - start
+        (stage / "feedforward.json").write_text(
+            json.dumps(metrics, indent=2, allow_nan=False), encoding="utf8"
+        )
+        if cancel.is_set():
+            raise InterruptedError()
+        if output.exists() or is_link(output):
+            raise FileExistsError(f"Another job created {output.name}. Retry.")
+        stage.rename(output)
+    progress(0.99, f"Exported {metrics['points']:,} points from {len(frames)} images")
     return output

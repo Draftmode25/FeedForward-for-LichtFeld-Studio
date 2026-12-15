@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import importlib
 import gc
+import importlib
 import hashlib
 import getpass
 import os
@@ -14,11 +14,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-try:
-    import numpy as np
-except ImportError:  # Keep the panel importable so it can explain missing deps.
-    np = None  # type: ignore[assignment]
-
+import numpy as np
 
 Progress = Callable[[float, str], None]
 
@@ -42,7 +38,10 @@ def _prepare_msvc_environment(progress: Progress) -> None:
     program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
     candidates = [
         Path(program_files_x86) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe",
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe",
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+        / "Microsoft Visual Studio"
+        / "Installer"
+        / "vswhere.exe",
     ]
     vswhere = next((candidate for candidate in candidates if candidate.is_file()), None)
     if vswhere is None:
@@ -54,8 +53,14 @@ def _prepare_msvc_environment(progress: Progress) -> None:
 
     lookup = subprocess.run(
         [
-            str(vswhere), "-latest", "-products", "*", "-requires",
-            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath",
+            str(vswhere),
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
         ],
         capture_output=True,
         text=True,
@@ -79,12 +84,7 @@ def _prepare_msvc_environment(progress: Progress) -> None:
     try:
         fd, script_path = tempfile.mkstemp(prefix="lf_msvc_env_", suffix=".cmd")
         os.close(fd)
-        script = (
-            "@echo off\r\n"
-            f'call "{vcvars}" >nul\r\n'
-            "if errorlevel 1 exit /b %errorlevel%\r\n"
-            "set\r\n"
-        )
+        script = f'@echo off\r\ncall "{vcvars}" >nul\r\nif errorlevel 1 exit /b %errorlevel%\r\nset\r\n'
         Path(script_path).write_text(script, encoding="mbcs", newline="")
         comspec = os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe")
         result = subprocess.run(
@@ -98,15 +98,31 @@ def _prepare_msvc_environment(progress: Progress) -> None:
         )
         if result.returncode != 0:
             details = (result.stderr or result.stdout).strip()
-            raise RuntimeError(f"Visual Studio compiler initialization failed: {details or result.returncode}")
+            raise RuntimeError(
+                f"Visual Studio compiler initialization failed: {details or result.returncode}"
+            )
 
         # Keep only compiler and Windows SDK variables; do not import arbitrary
         # process state from the child command shell.
         compiler_variables = {
-            "PATH", "INCLUDE", "LIB", "LIBPATH", "VCToolsInstallDir", "VCToolsVersion",
-            "WindowsSdkDir", "WindowsSDKVersion", "UniversalCRTSdkDir", "UCRTVersion",
-            "VCINSTALLDIR", "VSINSTALLDIR", "VisualStudioVersion", "VSCMD_VER",
-            "VSCMD_ARG_TGT_ARCH", "VSCMD_ARG_HOST_ARCH", "CL", "_CL_",
+            "PATH",
+            "INCLUDE",
+            "LIB",
+            "LIBPATH",
+            "VCToolsInstallDir",
+            "VCToolsVersion",
+            "WindowsSdkDir",
+            "WindowsSDKVersion",
+            "UniversalCRTSdkDir",
+            "UCRTVersion",
+            "VCINSTALLDIR",
+            "VSINSTALLDIR",
+            "VisualStudioVersion",
+            "VSCMD_VER",
+            "VSCMD_ARG_TGT_ARCH",
+            "VSCMD_ARG_HOST_ARCH",
+            "CL",
+            "_CL_",
         }
         discovered: dict[str, str] = {}
         compiler_variables_upper = {name.upper() for name in compiler_variables}
@@ -133,21 +149,6 @@ def _prepare_msvc_environment(progress: Progress) -> None:
                 pass
 
 
-def _require_numpy():
-    """Refresh NumPy lazily so an install can recover a loaded plugin module."""
-    global np
-    if np is None:
-        importlib.invalidate_caches()
-        try:
-            np = importlib.import_module("numpy")
-        except ImportError as exc:
-            raise RuntimeError(
-                "NumPy is missing from this LichtFeld plugin session. Click Install / Repair Dependencies, then retry. "
-                "If installation just finished, restart LichtFeld Studio to refresh its Python paths."
-            ) from exc
-    return np
-
-
 def _numpy(value: Any) -> np.ndarray:
     if hasattr(value, "detach"):
         value = value.detach().cpu().numpy()
@@ -163,7 +164,10 @@ def _prepare_flashinfer_cache(progress: Progress) -> Path | None:
     drive = Path(system_root).drive or Path.home().drive or Path.cwd().drive
     if not drive:
         raise RuntimeError("Cannot determine the Windows system drive for FlashInfer's short kernel cache.")
-    identity = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".strip("\\") or getpass.getuser()
+    identity = (
+        f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".strip("\\")
+        or getpass.getuser()
+    )
     # One-character directory names are needed here: FlashInfer repeats its
     # long kernel configuration in both the directory and source filename.
     # The ACL and marker make an existing candidate reusable only by its owner.
@@ -172,7 +176,10 @@ def _prepare_flashinfer_cache(progress: Progress) -> Path | None:
     if not icacls.is_file():
         raise RuntimeError(f"Windows ACL utility is missing: {icacls}")
 
-    account = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".strip("\\") or getpass.getuser()
+    account = (
+        f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".strip("\\")
+        or getpass.getuser()
+    )
     cache_dir: Path | None = None
     last_error = "all short per-user cache names are already in use"
     for candidate in cache_candidates:
@@ -193,9 +200,17 @@ def _prepare_flashinfer_cache(progress: Progress) -> Path | None:
             # Create an owner-protected cache before FlashInfer imports it.
             acl = subprocess.run(
                 [
-                    str(icacls), str(candidate), "/inheritance:r", "/grant:r",
-                    f"{account}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F",
-                ], capture_output=True, text=True, check=False,
+                    str(icacls),
+                    str(candidate),
+                    "/inheritance:r",
+                    "/grant:r",
+                    f"{account}:(OI)(CI)F",
+                    "*S-1-5-18:(OI)(CI)F",
+                    "*S-1-5-32-544:(OI)(CI)F",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if acl.returncode != 0:
@@ -268,46 +283,64 @@ def run_streaming(
     config: str,
     offline: bool,
     keyframe_interval: int,
+    cache_frames: int,
+    compact_weights: bool,
+    revision: str,
     cancel: threading.Event,
     progress: Progress,
 ) -> tuple[list[dict[str, np.ndarray]], int, int]:
     """Run inference and return CPU-only per-frame records after GPU cleanup."""
-    _require_numpy()
     try:
         import torch
     except ImportError as exc:
-        raise RuntimeError("PyTorch is missing in this plugin environment. Install a CUDA build that matches the host GPU.") from exc
+        raise RuntimeError(
+            "PyTorch is missing in this plugin environment. Install a CUDA build that matches the host GPU."
+        ) from exc
     if not torch.cuda.is_available():
-        raise RuntimeError("LingBot-Map 2 requires a CUDA GPU. CUDA is not available to this plugin environment.")
+        raise RuntimeError(
+            "LingBot-Map 2 requires a CUDA GPU. CUDA is not available to this plugin environment."
+        )
     if torch.cuda.get_device_capability(0)[0] < 8:
         raise RuntimeError("LingBot-Map 2 requires native BF16 support on CUDA device 0.")
-    from .installer import LOW_FREE_VRAM_GIB, MINIMUM_REPORTED_VRAM_GIB, MINIMUM_VRAM_GIB
+    from ..installer import LOW_FREE_VRAM_GIB, MINIMUM_REPORTED_VRAM_GIB, MINIMUM_VRAM_GIB
+
     free_bytes, total_bytes = torch.cuda.mem_get_info(0)
-    total_gib = total_bytes / (1024 ** 3)
-    free_gib = free_bytes / (1024 ** 3)
+    total_gib = total_bytes / (1024**3)
+    free_gib = free_bytes / (1024**3)
     if total_gib < MINIMUM_REPORTED_VRAM_GIB:
         raise RuntimeError(
             f"GPU 0 has {total_gib:.1f} GiB VRAM, below this plugin's conservative {MINIMUM_VRAM_GIB:.0f} GiB safety floor. "
             "The upstream project does not publish a minimum, so this is a plugin compatibility guardrail."
         )
     if free_gib < LOW_FREE_VRAM_GIB:
-        progress(0.18, f"Warning: only {free_gib:.1f} GiB VRAM is free of {total_gib:.1f} GiB; close other GPU workloads if inference runs out of memory.")
+        progress(
+            0.18,
+            f"Warning: only {free_gib:.1f} GiB VRAM is free of {total_gib:.1f} GiB; close other GPU workloads if inference runs out of memory.",
+        )
     else:
-        progress(0.18, f"CUDA hardware ready: {torch.cuda.get_device_name(0)}, {total_gib:.1f} GiB VRAM, {free_gib:.1f} GiB free, BF16 supported.")
+        progress(
+            0.18,
+            f"CUDA hardware ready: {torch.cuda.get_device_name(0)}, {total_gib:.1f} GiB VRAM, {free_gib:.1f} GiB free, BF16 supported.",
+        )
     _prepare_msvc_environment(progress)
     _prepare_flashinfer_cache(progress)
     try:
         from lingbot_map2 import GCRStream, load_model
         from lingbot_map2.utils.load_fn import exact_keyframe_ids
     except ImportError as exc:
-        raise RuntimeError("Could not import lingbot_map2. Install Robbyant's LingBot-Map 2 repository into the plugin environment.") from exc
+        raise RuntimeError(
+            "Could not import lingbot_map2. Install Robbyant's LingBot-Map 2 repository through Setup."
+        ) from exc
 
     model = None
     stream = None
     records: list[dict[str, np.ndarray]] = []
     processed_width = processed_height = 0
     try:
-        progress(0.205, "Loading LingBot-Map model. On the first run, downloading about 4.5 GiB of weights may take time...")
+        progress(
+            0.205,
+            "Loading verified LingBot-Map weights...",
+        )
         if checkpoint:
             if not Path(checkpoint).expanduser().is_file():
                 raise FileNotFoundError(f"Local checkpoint not found: {checkpoint}")
@@ -319,9 +352,16 @@ def run_streaming(
                 device="cuda:0",
                 depth=True,
                 compile=False,
+                backbone_bf16=compact_weights,
             )
         else:
-            model = GCRStream.from_pretrained(model_source, local_files_only=offline).to("cuda:0").eval()
+            model = (
+                GCRStream.from_pretrained(
+                    model_source, revision=revision, local_files_only=offline, backbone_bf16=compact_weights
+                )
+                .to("cuda:0")
+                .eval()
+            )
         progress(0.23, "Model loaded. Initializing streaming inference...")
         processed_width = int(getattr(model, "width", 0))
         processed_height = int(getattr(model, "height", 0))
@@ -331,7 +371,9 @@ def run_streaming(
             processed_height = int(getattr(cfg, "height", 288))
         prefix = int(getattr(getattr(model, "config", None), "scale_frames", 8))
         if len(frame_paths) < prefix:
-            raise ValueError(f"This checkpoint needs at least {prefix} initialization frames; found {len(frame_paths)}.")
+            raise ValueError(
+                f"This checkpoint needs at least {prefix} initialization frames; found {len(frame_paths)}."
+            )
         if keyframe_interval < 0:
             raise ValueError("Use 0 for automatic keyframes or choose a positive interval.")
         capacity = int(getattr(getattr(model, "config", None), "max_frames", len(frame_paths)))
@@ -339,14 +381,18 @@ def run_streaming(
             retained = set(range(prefix))
             retained.update(range(prefix, len(frame_paths), keyframe_interval))
         else:
-            retained = set(exact_keyframe_ids(len(frame_paths), prefix=prefix, num_keyframes=min(capacity, 320)))
+            retained = set(
+                exact_keyframe_ids(len(frame_paths), prefix=prefix, num_keyframes=min(capacity, cache_frames))
+            )
         required = len(retained) + int(len(frame_paths) - 1 not in retained)
         if capacity < required:
             raise ValueError(
                 f"This run needs {required} LingBot cache frames but the checkpoint capacity is {capacity}. "
                 "Increase the persistent keyframe interval or lower the maximum input frame count."
             )
-        progress(0.233, f"Reconstructing {len(frame_paths):,} frames with {len(retained):,} persistent keyframes.")
+        progress(
+            0.233, f"Reconstructing {len(frame_paths):,} frames with {len(retained):,} persistent keyframes."
+        )
         stream = model.create_stream()  # CPU NumPy outputs keep host VRAM available.
         written = 0
         for raw_index, frame_path in enumerate(frame_paths):
@@ -354,7 +400,10 @@ def run_streaming(
                 raise InterruptedError("Cancelled between streaming frames")
             persistent = raw_index in retained
             if raw_index == 0:
-                progress(0.235, "Starting first streaming frame. FlashInfer may compile its CUDA kernel on the first run...")
+                progress(
+                    0.235,
+                    "Starting first streaming frame. FlashInfer may compile its CUDA kernel on the first run...",
+                )
             prediction = stream.online(str(frame_path), persistent=persistent)
             if prediction is None:
                 continue
@@ -367,16 +416,22 @@ def run_streaming(
             if count != expected or written + count != raw_index + 1:
                 raise RuntimeError("LingBot prediction coverage did not match input frame order")
             for offset in range(count):
-                records.append({
-                    "pose": poses[offset].copy(),
-                    "intrinsics": intrinsics[offset].copy(),
-                    "depth": depth[offset].copy(),
-                    "confidence": confidence[offset].copy(),
-                })
+                records.append(
+                    {
+                        "pose": poses[offset].copy(),
+                        "intrinsics": intrinsics[offset].copy(),
+                        "depth": depth[offset].copy(),
+                        "confidence": confidence[offset].copy(),
+                    }
+                )
             written += count
-            progress(0.2 + 0.65 * written / len(frame_paths), f"Reconstructing frames {written}/{len(frame_paths)}")
+            progress(
+                0.2 + 0.65 * written / len(frame_paths), f"Reconstructing frames {written}/{len(frame_paths)}"
+            )
         if written != len(frame_paths):
-            raise RuntimeError(f"Incomplete reconstruction: {written} of {len(frame_paths)} frames produced predictions")
+            raise RuntimeError(
+                f"Incomplete reconstruction: {written} of {len(frame_paths)} frames produced predictions"
+            )
     finally:
         if stream is not None:
             try:
@@ -398,3 +453,45 @@ def run_streaming(
         except Exception:
             pass
     return records, processed_width, processed_height
+
+
+def check_imports():
+    from lingbot_map2 import GCRStream, load_model
+
+
+def reconstruct(frames, settings, cancel, progress):
+    from . import MODELS, Result
+    from .geometry import view, image_size, resize
+
+    spec = MODELS["lingbot2"]
+    records, width, height = run_streaming(
+        frames,
+        model_source=spec.hub,
+        revision=spec.weights_revision,
+        checkpoint=settings.get("checkpoint", ""),
+        config=settings.get("config", ""),
+        offline=settings.get("offline", False),
+        keyframe_interval=settings["keyframe_interval"],
+        cache_frames=settings["cache_frames"],
+        compact_weights=settings["compact_weights"],
+        cancel=cancel,
+        progress=progress,
+    )
+    views = []
+    for path, record in zip(frames, records, strict=True):
+        w, h = image_size(path)
+        scale = max(width / w, height / h)
+        rw, rh = round(scale * w), round(scale * h)
+        transform = resize(rw / w, rh / h, -((rw - width) // 2), -((rh - height) // 2))
+        views.append(
+            view(
+                path,
+                transform,
+                record["pose"],
+                record["intrinsics"],
+                record["depth"],
+                record["confidence"],
+                (width, height),
+            )
+        )
+    return Result(views, {"mode": "causal"})

@@ -1,53 +1,115 @@
-# Development Guide
+# FeedForward development
 
-## How reconstruction works
+## Architecture
 
-1. The panel starts a background job that extracts video frames or prepares
-   images from a folder. The optional sharpness filter removes blurry frames.
-2. The LingBot-Map streaming model estimates a camera pose, intrinsics, depth,
-   and confidence for each processed image. The runner releases its model,
-   cached tensors, and CUDA memory before passing the results to the exporter.
-3. The exporter maps intrinsics back to the saved frame dimensions and converts
-   poses to COLMAP's world-to-camera convention. It uses high-confidence depth
-   pixels to create the initial colored point cloud and saves optional depth
-   maps. With auto-level enabled, it rotates the cameras and points together
-   using the camera orientations.
-4. The panel opens the finished dataset in LichtFeld Studio and enables depth
-   supervision when supported and requested. The user starts training in
-   LichtFeld.
+The entry point and panel import only the host API and standard library.
+The legacy panel ID, old output folder when present, and depth marker are
+kept for upgrades. There is no installation-time import of Torch in the GUI.
 
-## Repository layout
+1. `panels/main_panel.py` snapshots the controls, checks the hardware,
+   and starts a background job. `installer.py` uses the bundled uv and host
+   interpreter for a separate environment per model. It checks imports and
+   CUDA in a fresh process. `native_runtime.py` handles Windows python3.dll.
+2. `runtime.py` launches `worker.py` with isolated Python paths, JSON settings
+   over stdin and progress on stdout. The parent owns a temporary staging
+   folder on the output volume. Cancellation signals the worker, then stops
+   an unresponsive process after a grace period.
+3. `pipeline.py` fingerprints inputs and settings, prepares images through
+   `extraction.py`, dispatches the chosen adapter, and records peak CUDA
+   allocation. Completed runs are renamed into place. The parent waits for
+   worker exit before handing a result to LichtFeld on the UI thread.
+4. `refinement.py` optionally matches mutual SIFT features in nearby frames,
+   performs fundamental matrix RANSAC, joins observations, triangulates with
+   the predicted cameras and checks cheirality, reprojection and parallax.
+   It anchors two poses, fixes intrinsics and runs robust CPU PyCOLMAP BA
+   only on a connected graph. Accepted poses replace the originals before
+   depth unprojection. Sparse seed points with empty tracks never enter BA.
+5. `colmap.py` handles validation, masks, optional consistency filtering,
+   downsampling and text export. TIFFs contain camera-Z depth in relative
+   units. The panel configures SSI depth and normals and waits for scene
+   import before applying viewport settings. Training remains manual.
 
-| Path | Role |
-| --- | --- |
-| [`pyproject.toml`](../pyproject.toml) and [`__init__.py`](../__init__.py) | Plugin metadata and lifecycle |
-| [`panels/main_panel.py`](../panels/main_panel.py) | Panel, background job controls, and dataset loading |
-| [`installer.py`](../installer.py) | Dependency setup, hardware checks, and storage estimates |
-| [`native_runtime.py`](../native_runtime.py) | Loads the Python ABI DLL for Windows vcpkg builds |
-| [`pipeline.py`](../pipeline.py) | Reconstruction stages and dataset output handling |
-| [`extraction.py`](../extraction.py) | Video decoding, image preparation, and sharpness filtering |
-| [`reconstruction.py`](../reconstruction.py) | LingBot-Map streaming inference and GPU cleanup |
-| [`colmap.py`](../colmap.py) | COLMAP export, point sampling, orientation, and depth maps |
+## Model setup worker
 
-## Test a local checkout
+`model_access.py` runs in a fresh process per action. The Hub client is
+pinned to 2.7.0 because device polling, OAuth persistence and scoped logout
+use version-specific helpers. Verify these again before upgrading. The
+device grant requests only `openid profile gated-repos`. Never send an
+access token as a job setting. The private worker receives any fallback
+credential on a separate stdin line and discards stderr and diagnostic
+tails. Keep progress messages and error classifications free of raw
+responses, signed download URLs and credentials.
 
-Clone the repository and follow the manual installation instructions in the
-[Installation and User Guide](../SETUP.md). For a Python syntax check on
-Windows, run this from the checkout root.
+Specify required files, sizes and SHA-256 values from official revisions
+in the registry. Update license metadata when terms change. The local
+receipt includes both revisions and the displayed terms. There is no
+local substitute for a Hub access check. Run the account tests with mock
+credentials only. For an approved real account, check sign-in, approval,
+download, cancellation, offline reopening and LoopMap Balanced with CPU
+offload on the same test clip before reporting end-to-end support.
+
+## Adding a backend
+
+The Spec method field groups models in both dropdowns. Each selection runs
+independently from images. Add a Spec in [the registry](../backends/__init__.py), an adapter module
+named after its key and any packages or model controls it needs. Include
+the new file in the packaging allowlist. Review source and checkpoint
+licenses separately. Pin both revisions, verify local files, and add tests.
+The module exports check_imports() and a reconstruct callable matching
+Backend. An adapter returns a CPU Result with one View for each ordered
+training JPEG. Never depend on the upstream name for pose direction.
+
+View conventions are OpenCV axes, X right, Y down and Z forward. Poses
+map camera to world. Depth is Z in the same arbitrary units as translations.
+K is defined on the depth grid. The 3x3 transform T maps oriented source
+pixel centers to depth pixel centers, including any crop and padding.
+Invalidate padding and never infer RGB from padded pixels. The optional
+RGB and world arrays use depth-grid order. Export derives world points
+from camera-Z and the final poses so adjustments cannot leave stale geometry.
+
+The exporter solves T K_source = K_depth. Internal first-pixel centers
+are (0,0), so the COLMAP principal point and measured observations shift
+by (+0.5,+0.5). Inverting a rigid pose gives R transpose and negative R
+transpose times the center. Export uses scalar-first Hamilton quaternions.
+See [COLMAP format](https://colmap.github.io/format.html) and
+[LoopMap calibration](https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/loopmap/utils/colmap.py).
+
+LingBot 2 retains its 512 x 288 cover resize and causal loader. A future
+mixed-mode checkpoint needs a separate verified adapter and matching
+official runtime. Do not weaken the current configuration checks.
+
+## Local checks
+
+From the repository root, after installing a backend in Setup, use that
+backend's Python to run the tests. The BA test requires the optional
+PyCOLMAP dependency. A typical Windows example follows.
 
 ```powershell
-py -m compileall -q __init__.py colmap.py extraction.py installer.py native_runtime.py pipeline.py reconstruction.py panels
+& "$HOME\.lichtfeld\feedforward\envs\lingbot2\Scripts\python.exe" -m unittest discover -s tests -v
+python tools/package_plugin.py
+git diff --check
 ```
 
-In LichtFeld Studio, run **Extract, Reconstruct & Load** on a short indoor
-walkthrough in an empty output folder. Check that `images/` and `sparse/0/`
-contain the sampled images and COLMAP files, that the cameras and point cloud
-appear in the viewport, and that the depth maps are picked up on a build with
-depth training support. Use **Open Dataset** to reopen the result without
-rerunning inference.
+The local ZIP includes only allowlisted plugin files, docs, comparison
+utility and notices. Inspect the archive before distribution. Do not add
+upstream sources, model files, credentials, footage or datasets.
 
-For a bug report, include your LichtFeld version, operating system, GPU,
-whether the failure occurred in setup or reconstruction, and the relevant
-application log excerpt. Remove private paths and credentials before sharing.
-Keep test datasets, model caches, downloaded upstream code, and weights out of
-commits. See [Third-Party Notices](../THIRD_PARTY_NOTICES.md).
+Test both a clip and its saved frame sequence. Reopen the dataset, verify
+the exact camera count and depth matches, and check cancellation and an
+offline run. Follow [comparison instructions](../SETUP.md#compare-results)
+to compare backends. Record the GPU, memory settings and revisions.
+Use overlapping views with repeated passes through a room. Inspect wall
+cross sections and held-out training views. Reprojection error here is
+in-sample and does not establish generalization.
+
+## Local preview validation
+
+Windows, RTX 4070 Ti Super, CUDA Torch 2.8.0, Python 3.12. All four pinned
+source packages installed and passed imports. Both LingBot models ran
+trained inference on matching frames from Robbyant's courthouse example.
+LichtFeld imported a video reconstruction, matched depth sidecars, and
+applied the viewport and training flags. LoopMap also ran offline with its verified trained checkpoint on 18 video
+frames using Balanced and CPU offload. It stopped at pass four and exported
+5,000 points. VGGT-Omega has only had untrained CUDA API and shape probes.
+Long trajectories, training convergence, comparative quality and memory
+estimates on other devices remain unverified.
