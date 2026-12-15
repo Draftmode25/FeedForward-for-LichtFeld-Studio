@@ -1,10 +1,17 @@
 # Changelog
 
+## 1.0.0
+
+First packaged GitHub release of FeedForward for LichtFeld Studio.
+Includes the four reconstruction backends, guided setup, adaptive frame
+selection, COLMAP export and automatic scene loading from 0.3.7.
+The plugin keeps its existing settings and model environments.
+
 ## 0.3.7
 
 - Explain the minimum sharpness score and open Advanced model settings when selecting Custom model quality.
 - Publish the multi-model FeedForward plugin under PolyForm Noncommercial 1.0.0 for original code. Earlier GPL grants remain unchanged.
-- Update the Marketplace URL to Draftmode25/feedforward.
+- Update the Marketplace URL after the initial rebranding.
 
 ## 0.3.6 (local preview)
 

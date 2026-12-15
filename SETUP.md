@@ -12,8 +12,7 @@ Use [the Marketplace](#install-from-lichtfeld-studio) or [a plugin ZIP](#install
 
 ## Install from a ZIP
 
-Close LichtFeld Studio before replacing plugin files. Extract the local
-`dist/FeedForward.zip` into `%USERPROFILE%\.lichtfeld\plugins` so that
+Close LichtFeld Studio before replacing plugin files. Download [FeedForward.zip](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.0.0/FeedForward.zip) from the release and extract it into `%USERPROFILE%\.lichtfeld\plugins` so that
 `feedforward/pyproject.toml` is directly inside the plugin folder. If upgrading
 an existing `lingbot_map2_sfm` installation, copy the contents into that
 directory instead and keep its settings and environment. Load only one copy.
@@ -34,7 +33,7 @@ Copy the new URL below.
    click **Install**.
 
    ```text
-   https://github.com/Draftmode25/feedforward
+   https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio
    ```
 
    ![Plugin Marketplace with the repository URL entered and an arrow pointing at the Install button](docs/assets/install-from-github.png)

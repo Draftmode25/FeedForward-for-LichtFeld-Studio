@@ -1,6 +1,6 @@
 [project]
 name = "FeedForward"
-version = "0.3.7"
+version = "1.0.0"
 description = "FeedForward for LichtFeld Studio. Streaming, global and iterative neural reconstruction to COLMAP."
 license = "PolyForm-Noncommercial-1.0.0"
 authors = [{ name = "LichtFeld Studio plugin community" }]

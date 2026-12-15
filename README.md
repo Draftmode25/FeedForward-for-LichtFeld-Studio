@@ -4,7 +4,7 @@ Turn a video or ordered photos into a COLMAP scene for Gaussian splatting.
 Choose a streaming, global or iterative backend, inspect the reconstructed
 cameras and point cloud in LichtFeld, then start training when ready.
 
-**Version 0.3.7**. See the [installation and model setup guide](SETUP.md)
+**Version 1.0.0**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting.
 
 ## Choose a model
@@ -72,7 +72,7 @@ choose the preset first, then select **Custom** under **Maximum processed frames
    URL under **GitHub URL or shorthand** and click **Install**.
 
    ```text
-   https://github.com/Draftmode25/feedforward
+   https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio
    ```
 
 2. Load **Feed Forward**, select a backend in **Reconstruct**, then choose
