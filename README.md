@@ -7,6 +7,33 @@ cameras and point cloud in LichtFeld, then start training when ready.
 **Version 1.0.0**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting.
 
+## From video to Gaussian splat
+
+Follow the red camera path as the COLMAP point cloud builds up, then fly
+through the trained splat in LichtFeld Studio. Each 22-second demo replays
+the finished reconstruction in capture order.
+
+### Office library · VGGT-Omega
+
+https://github.com/user-attachments/assets/617540c6-a4ac-4581-a2ce-d7a5ad2ee1e6
+
+### City street · LoopMap
+
+https://github.com/user-attachments/assets/966e4c15-50a1-42d5-8d08-8622f8dded9c
+
+## Examples
+
+[Compare the source footage and splat renders](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/)
+at matching camera positions. Both scenes include silent clips, full-resolution
+comparisons and [downloadable projects and datasets](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/tag/examples-v1).
+
+| Scene | Training views | Source clip | Downloads |
+| --- | ---: | --- | --- |
+| [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#office) | 72 | 18 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.zip) |
+| [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street) | 120 | 30 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.zip) |
+
+Meta's [model licences](#license) restrict both examples to noncommercial research.
+
 ## Choose a model
 
 | Backend | Good starting use | Balanced frame ceiling | Access |
