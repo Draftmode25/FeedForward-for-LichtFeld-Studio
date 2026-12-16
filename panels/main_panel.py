@@ -934,10 +934,7 @@ class FeedForwardPanel(lf.ui.Panel):
                     "Min. sharpness score", self.blur_threshold, 1.0, 10.0, "%.1f"
                 )
                 self.blur_threshold = max(0.0, self.blur_threshold)
-                ui.text_wrapped(
-                    f"Skip scores below {self.blur_threshold:g}. Higher limits skip more frames. "
-                    "Sharpness measures edge detail and can exceed 100."
-                )
+                ui.text_wrapped("Higher values filter out more frames. Lower values keep more.")
                 self._tooltip(
                     ui,
                     "Laplacian variance, not a percentage. Resolution, texture and noise affect the score.",
