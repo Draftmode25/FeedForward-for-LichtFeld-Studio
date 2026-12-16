@@ -4,7 +4,7 @@ Turn a video or ordered photos into a COLMAP scene for Gaussian splatting.
 Choose a streaming, global or iterative backend, inspect the reconstructed
 cameras and point cloud in LichtFeld, then start training when ready.
 
-**Version 1.0.0**. See the [installation and model setup guide](SETUP.md)
+**Version 1.1.0**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting.
 
 ## From video to Gaussian splat
@@ -47,6 +47,9 @@ On first use, **Iterative** selects **LoopMap** and **Feed-forward**
 defaults to **VGGT-Omega**. LoopMap always uses its built-in VGGT-Omega
 network. Switch to **Feed-forward** to choose among all three models.
 FeedForward remembers your model choices across launches.
+
+LoopMap automatically uses [Triton acceleration](SETUP.md#loopmap-acceleration)
+when available. The first run can take longer while kernels compile.
 
 With LoopMap access, you can run it without a separate VGGT-Omega
 installation or approval. Only the

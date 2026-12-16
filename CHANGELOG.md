@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 (2026-12-16)
+
+### LoopMap acceleration
+
+- Update LoopMap to [08f4522114](https://github.com/facebookresearch/loopmap/commit/08f4522114d45e253822280084aba8336fad9a29).
+  After updating the plugin, the next LoopMap run refreshes the backend
+  and reuses the verified checkpoint. Internet access is needed for setup.
+- Install optional Triton support in the Windows LoopMap environment.
+  **Auto** uses Balanced when supported and falls back to PyTorch if the
+  Triton probe fails. The first run may take longer while kernels compile.
+- Use INT8 storage for supported weights with memory-efficient inference
+  enabled. **Off** disables acceleration and INT8 storage.
+- Keep the existing panel layout and add one **Acceleration** selector
+  under **Advanced model settings** with Auto, Balanced, Low VRAM, Sparse
+  and Off. Sparse can affect reconstruction accuracy.
+- Show the active backend during reconstruction and record the acceleration
+  preset, weight quantization and chunk size in `feedforward.json`.
+
+### Local benchmark
+
+On one RTX 4070 Ti SUPER, LoopMap inference on the same 120 street frames
+took 53.11 seconds in 1.0.0 and 20.97 seconds in 1.1.0 with five passes
+each and a warm Triton cache. Peak GPU allocation fell from 6.31 to 3.31 GiB.
+These measurements cover reconstruction only. Results vary by scene and GPU.
+
 ## 1.0.0
 
 First packaged GitHub release of FeedForward for LichtFeld Studio.

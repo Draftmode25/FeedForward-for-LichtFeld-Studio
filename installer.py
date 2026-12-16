@@ -361,7 +361,19 @@ def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_p
     if key == "lingbot2":
         deps.append("flashinfer-python==0.7.6.post1")
     run(pip + ["--index-url", "https://pypi.org/simple", *deps], 0.48, "Installing inference dependencies")
-    run(pip + ["--no-deps", spec.archive], 0.78, "Installing pinned " + spec.name)
+    if key == "loopmap" and os.name == "nt":
+        # PyTorch 2.8 pairs with Triton 3.4. Linux CUDA wheels already depend on Triton.
+        try:
+            run(
+                pip + ["--index-url", "https://pypi.org/simple", "triton-windows==3.4.0.post21"],
+                0.68,
+                "Installing optional LoopMap acceleration",
+            )
+        except RuntimeError as exc:
+            progress(0.69, f"Triton unavailable. Auto can use PyTorch. {exc}")
+    # LoopMap retained the same package version across the acceleration update.
+    reinstall = ["--reinstall-package", spec.module] if key == "loopmap" else []
+    run(pip + ["--no-deps", *reinstall, spec.archive], 0.78, "Installing pinned " + spec.name)
     progress(0.94, "Checking imports and CUDA")
     _run(
         [

@@ -72,7 +72,7 @@ are (0,0), so the COLMAP principal point and measured observations shift
 by (+0.5,+0.5). Inverting a rigid pose gives R transpose and negative R
 transpose times the center. Export uses scalar-first Hamilton quaternions.
 See [COLMAP format](https://colmap.github.io/format.html) and
-[LoopMap calibration](https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/loopmap/utils/colmap.py).
+[LoopMap calibration](https://github.com/facebookresearch/loopmap/blob/08f4522114d45e253822280084aba8336fad9a29/loopmap/utils/colmap.py).
 
 LingBot 2 retains its 512 x 288 cover resize and causal loader. A future
 mixed-mode checkpoint needs a separate verified adapter and matching

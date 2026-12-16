@@ -54,6 +54,17 @@ class SetupPanelTests(unittest.TestCase):
             self.assertNotEqual(self.ui.push_id.call_args, first)
             self.assertEqual(fields.call_count, 2)
 
+    def test_loopmap_acceleration_only_changes_selected_option(self):
+        original = self.panel.options.copy()
+        self.ui.combo.return_value = True, 2
+        self.ui.checkbox.side_effect = lambda label, value: (False, value)
+        self.ui.input_int.side_effect = lambda label, value, *args: (False, value)
+        self.ui.input_float.side_effect = lambda label, value, *args: (False, value)
+        with patch.object(self.panel, "_checkpoint_fields"):
+            self.panel._draw_model_options(self.ui)
+        self.assertEqual(self.panel.options, dict(original, accelerate="low_vram"))
+        self.assertEqual(self.panel.quality, 3)
+
     def test_default_models_and_method_switch(self):
         self.assertEqual(self.panel.key, "loopmap")
         self.assertTrue(self.panel.options["offload"])

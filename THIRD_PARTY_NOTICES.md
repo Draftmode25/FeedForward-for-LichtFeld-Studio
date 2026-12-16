@@ -12,6 +12,12 @@ identify Apache-2.0. Preserve applicable notices for components credited
 by Robbyant, including code attributed to Meta and affiliates. The wrapper
 loads the balanced streaming checkpoint, not the stage-1 model.
 
+## Windows acceleration
+
+LoopMap setup optionally installs [triton-windows 3.4.0.post21](https://pypi.org/project/triton-windows/3.4.0.post21/).
+See the [Windows port](https://github.com/woct0rdho/triton-windows) for MIT licensing
+and notices for the bundled compiler components.
+
 ## Meta VGGT-Omega and LoopMap
 
 Copyright Meta Platforms, Inc. and affiliates. The following are separate
@@ -22,7 +28,7 @@ projects and separate model access requests.
   The general-purpose release is intended for in-the-wild use. Follow
   upstream guidance on the reproduction checkpoint for formal benchmarks.
 - LoopMap, Pan et al., Structure-from-Motion by Looping a Feedforward
-  Transformer. [Code license](https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE)
+  Transformer. [Code license](https://github.com/facebookresearch/loopmap/blob/08f4522114d45e253822280084aba8336fad9a29/LICENSE)
   and [gated checkpoint](https://huggingface.co/facebook/loopmap).
   [Project and citation](https://facebookresearch.github.io/loopmap/).
 

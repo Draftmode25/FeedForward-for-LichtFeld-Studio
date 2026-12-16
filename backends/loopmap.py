@@ -1,24 +1,73 @@
 """Iterative reconstruction. Only states from the same mapper can be resumed."""
 
+import os
+import sys
+from pathlib import Path
+
 from . import Result
 from .geometry import checkpoint, view, array
 
 
 def check_imports():
-    from loopmap import AdaptiveStoppingConfig, LoopMapper, MemoryEfficientInference, load_image_sequence
+    from loopmap import (
+        AcceleratedInference,
+        AdaptiveStoppingConfig,
+        LoopMapper,
+        MemoryEfficientInference,
+        load_image_sequence,
+    )
+
+
+def _configure_compiler():
+    """Point Triton's bundled TinyCC at LichtFeld's vcpkg Python, in this worker only."""
+    if os.name != "nt":
+        return
+    home = Path(sys.base_prefix)
+    if home.parent.name.lower() != "tools" or home.name.lower() != "python3":
+        return
+    root = home.parent.parent
+    major, minor = sys.version_info[:2]
+    for var, path in (
+        ("C_INCLUDE_PATH", root / "include" / f"python{major}.{minor}" / "Python.h"),
+        ("LIBRARY_PATH", root / "lib" / f"python{major}{minor}.lib"),
+    ):
+        if path.is_file():
+            previous = os.environ.get(var)
+            os.environ[var] = str(path.parent) + (os.pathsep + previous if previous else "")
+
+
+def _memory_options(settings, memory_type):
+    if not settings["efficient"]:
+        return "off"
+    tokens = settings["chunk_tokens"]
+    if settings.get("accelerate") == "low_vram":
+        tokens = min(tokens, memory_type.from_preset("low_vram").chunk_tokens)
+    return memory_type(
+        chunk_tokens=tokens,
+        host_offload_above_patches=0 if settings["offload"] else None,
+        quantize_weights=settings.get("accelerate", "auto") != "off",
+    )
 
 
 def reconstruct(frames, settings, cancel, progress):
+    _configure_compiler()
     import torch
     from loopmap import AdaptiveStoppingConfig, LoopMapper, MemoryEfficientInference, load_image_sequence
 
     progress(0.22, "Loading the LoopMap checkpoint")
-    mapper = LoopMapper.from_checkpoint(checkpoint(settings), device="cuda")
-    if settings["efficient"]:
-        mapper.model.memory_efficient_inference = MemoryEfficientInference(
-            chunk_tokens=settings["chunk_tokens"],
-            host_offload_above_patches=0 if settings["offload"] else None,
-        )
+    requested = settings.get("accelerate", "auto")
+    mapper = LoopMapper.from_checkpoint(
+        checkpoint(settings),
+        device="cuda",
+        accelerate=requested,
+        memory_efficient=_memory_options(settings, MemoryEfficientInference),
+    )
+    accel = mapper.accelerated_inference
+    memory = mapper.memory_efficient_inference
+    mode = accel.preset if accel else "off"
+    label = f"Triton ({mode})" if accel else "PyTorch"
+    if requested == "auto" and not accel:
+        label += " (Triton unavailable)"
     sequence = load_image_sequence(frames, long_side=settings["resolution"])
     if cancel.is_set():
         raise InterruptedError()
@@ -28,7 +77,7 @@ def reconstruct(frames, settings, cancel, progress):
         if settings["adaptive_stop"]
         else False
     )
-    progress(0.32, f"LoopMap refining {len(frames)} views, up to {steps} passes")
+    progress(0.32, f"LoopMap {label}: refining {len(frames)} views, up to {steps} passes")
     with torch.inference_mode():
         run = mapper.loop(sequence.images, max_steps=steps, adaptive_stopping=stop)
     result = run.stop_result
@@ -50,4 +99,11 @@ def reconstruct(frames, settings, cancel, progress):
         v = view(path, meta.source_to_inference, pose, K, d, None, meta.inference_hw[::-1])
         v.world = array(xyz)
         views.append(v)
-    return Result(views, {"passes": run.executed_steps, "stop_step": run.stop_step})
+    diagnostics = dict(
+        passes=run.executed_steps,
+        stop_step=run.stop_step,
+        acceleration=mode,
+        quantized_weights=bool(memory and memory.quantize_weights),
+        chunk_tokens=memory.chunk_tokens if memory else None,
+    )
+    return Result(views, diagnostics)

@@ -15,7 +15,7 @@ from typing import Any
 
 import lichtfeld as lf
 
-from ..backends import MODELS, QUALITY, Progress, estimate_gib, validate
+from ..backends import LOOPMAP_ACCELERATION, MODELS, QUALITY, Progress, estimate_gib, validate
 from ..extraction import probe_video, sample_rate
 from ..installer import (
     DependencyCheckError,
@@ -795,6 +795,15 @@ class FeedForwardPanel(lf.ui.Panel):
                 self.quality = 3
             control("autocast", "BF16 mixed precision")
         elif self.key == "loopmap":
+            changed, idx = ui.combo(
+                "Acceleration",
+                LOOPMAP_ACCELERATION.index(s.get("accelerate", "auto")),
+                ["Auto", "Balanced", "Low VRAM", "Sparse", "Off"],
+            )
+            self._tooltip(ui, "Auto uses Triton when available. Sparse may affect accuracy. Off uses PyTorch.")
+            if changed:
+                s["accelerate"] = LOOPMAP_ACCELERATION[idx]
+                self.quality = 3
             control("steps", "Maximum passes")
             control("adaptive_stop", "Adaptive stopping")
             with ui.column():

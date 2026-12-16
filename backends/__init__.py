@@ -9,6 +9,7 @@ from threading import Event
 
 Progress = Callable[[float, str], None]
 QUALITY = ("Fast", "Balanced", "High Quality", "Custom")
+LOOPMAP_ACCELERATION = ("auto", "balanced", "low_vram", "sparse", "off")
 
 
 class Backend(Protocol):
@@ -206,7 +207,7 @@ MODELS = {
             "LoopMap",
             "LoopMap refines its own predictions using a built-in VGGT-Omega network. Only the LoopMap checkpoint is required.",
             "facebookresearch/loopmap",
-            "c9000a8307def5920f118fdb3dc70438f164d3f6",
+            "08f4522114d45e253822280084aba8336fad9a29",
             "facebook/loopmap",
             "62fda9617533dc0da792a8ac0062b5fb86dfd051",
             (
@@ -227,6 +228,7 @@ MODELS = {
                 steps=(2, 8, 16),
                 adaptive_stop=(False, True, True),
                 cutoff=(0.2, 0.2, 0.1),
+                accelerate=("auto", "auto", "auto"),
                 efficient=(True, True, True),
                 offload=(True, True, True),
                 chunk_tokens=(32768, 32768, 32768),
@@ -254,6 +256,8 @@ def estimate_gib(s, count):
 
 
 def validate(s):
+    if s["backend"] == "loopmap" and s.get("accelerate", "auto") not in LOOPMAP_ACCELERATION:
+        raise ValueError("Unknown LoopMap acceleration preset.")
     spec = MODELS[s["backend"]]
     if not s.get("input_is_images") and not 0.1 <= s.get("fps", 3.0) <= 60:
         raise ValueError("Choose a custom frame rate between 0.1 and 60 FPS.")

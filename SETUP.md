@@ -12,7 +12,9 @@ Use [the Marketplace](#install-from-lichtfeld-studio) or [a plugin ZIP](#install
 
 ## Install from a ZIP
 
-Close LichtFeld Studio before replacing plugin files. Download [FeedForward.zip](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.0.0/FeedForward.zip) from the release and extract it into `%USERPROFILE%\.lichtfeld\plugins` so that
+Close LichtFeld Studio before replacing plugin files. Download FeedForward.zip
+from the [plugin release](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/latest)
+and extract it into `%USERPROFILE%\.lichtfeld\plugins` so that
 `feedforward/pyproject.toml` is directly inside the plugin folder. If upgrading
 an existing `lingbot_map2_sfm` installation, copy the contents into that
 directory instead and keep its settings and environment. Load only one copy.
@@ -265,6 +267,29 @@ views. VGGT-Omega processes all images together. LoopMap refines its own
 state from images. CPU offload requires memory-efficient mode. Reduce chunk
 size to save working memory, down to 8192 tokens. LoopMap provides no
 trained confidence map.
+
+### LoopMap acceleration
+
+On first use after upgrading, connect to the internet so the plugin can
+refresh the LoopMap package. Your existing verified weights stay in place.
+On Windows, setup also attempts to install triton-windows 3.4.0.post21
+in the isolated LoopMap environment. The first run can spend time compiling kernels.
+
+Leave **Advanced model settings > Acceleration** on **Auto** for normal use.
+It selects Balanced on compatible CUDA systems and falls back to PyTorch if
+the upstream Triton probe fails. Progress shows which path ran. Look in
+`feedforward.json` under `diagnostics` for the actual acceleration preset,
+weight quantization and token chunk size.
+
+- **Balanced** requires working Triton and switches to sampled attention on larger inputs.
+- **Low VRAM** reduces caching and caps chunks at 16,384 tokens when memory-efficient inference is enabled.
+- **Sparse** uses sampled attention even on small inputs and can affect accuracy.
+- **Off** disables acceleration and INT8 weight storage while keeping your chunk and offload controls.
+
+The three explicit accelerated modes require Triton. If compilation fails,
+try **Off**. With memory-efficient inference enabled, the other modes use
+INT8 storage for supported trunk weights. The **Offload to system RAM**
+setting remains independent of the acceleration preset.
 
 ## Geometry and training
 
