@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples | FeedForward for LichtFeld Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1180px;padding:0 5vw 4rem;background:#101618;color:#f3f5f3;font:17px/1.55 system-ui,sans-serif}
+nav,.links,.line{display:flex;gap:1.2em;align-items:center;flex-wrap:wrap}
+nav,.line{justify-content:space-between}
+nav{padding:24px 0;border-bottom:1px solid #354144;font-size:.9rem}
+small,a{color:#9fdec8}
+small{letter-spacing:.08em;font-weight:650}
+a{text-underline-offset:4px}
+h1,h2,h3{line-height:1.1;letter-spacing:-.04em;margin:.4em 0}
+h1{font-size:clamp(40px,6vw,78px);margin-top:.85em}
+h2{font-size:clamp(32px,4vw,52px)}
+h3{font-size:1.45em}
+p,figcaption{color:#c0cbcd;max-width:72ch}
+section,footer{border-top:1px solid #354144;margin-top:3rem;padding-top:2rem}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:740px;margin:1rem auto}
+figure{margin:0}
+img,video{width:100%;display:block;background:#080c0d;border-radius:5px}
+video{aspect-ratio:16/9}
+.pair video{aspect-ratio:9/16}
+figcaption{font-size:.88rem;margin:.6em 0}
+button{background:#9fdec8;color:#101618;font:inherit;border:0;padding:.5em 1em;cursor:pointer;border-radius:4px}
+.line,details{margin:1.6rem 0 1rem}
+summary{cursor:pointer;color:#9fdec8;padding:10px 0}
+@media(max-width:650px){.grid{grid-template-columns:1fr}nav,.links{gap:.8em}body{font-size:16px}.pair{gap:7px}}
+</style>
+<nav><strong>FeedForward / LichtFeld Studio</strong><div class="links"><a href="#office">Office</a><a href="#street">Street</a><a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio">GitHub</a></div></nav>
+<main><h1>From video to Gaussian splat</h1>
+<p>Follow the red camera path through each reconstruction. Compare the original frames with the trained splat, then download the scene to explore it in LichtFeld Studio.</p>
+
+<section id="office">
+<small>EXAMPLE 01 &nbsp; / &nbsp; VGGT-Omega</small>
+<h2>Office library</h2>
+<p>72 views from 00:32 to 00:50 &middot; 350,000 COLMAP points &middot; 12,000 training iterations</p>
+<video controls muted playsinline preload="none" aria-label="Office library reconstruction demo" src="Office-Library/demo.mp4" poster="Office-Library/poster.jpg"></video>
+<div class="line"><h3>Training views</h3><button type="button" onclick="toggle(this)">Show camera frames</button></div>
+<div class="grid">
+<figure><a href="Office-Library/frame_000028.png"><img loading="lazy" alt="Office library, view 28" src="Office-Library/frame_000028.png" data-render="Office-Library/frame_000028.png" data-photo="Office-Library/frame_000028-photo.jpg"></a>
+<figcaption>View 28 &middot; <a href="Office-Library/frame_000028-comparison.jpg">Compare side by side</a></figcaption></figure>
+<figure><a href="Office-Library/frame_000040.png"><img loading="lazy" alt="Office library, view 40" src="Office-Library/frame_000040.png" data-render="Office-Library/frame_000040.png" data-photo="Office-Library/frame_000040-photo.jpg"></a>
+<figcaption>View 40 &middot; <a href="Office-Library/frame_000040-comparison.jpg">Compare side by side</a></figcaption></figure>
+<figure><a href="Office-Library/frame_000064.png"><img loading="lazy" alt="Office library, view 64" src="Office-Library/frame_000064.png" data-render="Office-Library/frame_000064.png" data-photo="Office-Library/frame_000064-photo.jpg"></a>
+<figcaption>View 64 &middot; <a href="Office-Library/frame_000064-comparison.jpg">Compare side by side</a></figcaption></figure>
+</div>
+<details><summary>Watch the source clip and render sequence</summary>
+<p>The silent source clip plays at capture speed. The splat sequence shows four rendered training views per second.</p>
+<div class="pair">
+<figure><video controls muted playsinline preload="metadata" aria-label="Office library Source clip" src="Office-Library/source.mp4"></video><figcaption><a download href="Office-Library/source.mp4">Source clip (MP4)</a></figcaption></figure>
+<figure><video controls muted playsinline preload="metadata" aria-label="Office library Splat renders" src="Office-Library/Office-Library.mp4"></video><figcaption><a download href="Office-Library/Office-Library.mp4">Splat renders (MP4)</a></figcaption></figure>
+</div></details>
+<h3>Download this scene</h3>
+<div class="links">
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.licht">LichtFeld project (539 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.ply">Splat PLY (368 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.zip">COLMAP dataset (52 MB)</a>
+</div></section>
+
+<section id="street">
+<small>EXAMPLE 02 &nbsp; / &nbsp; LoopMap</small>
+<h2>City street</h2>
+<p>120 views from 00:00 to 00:30 &middot; 350,000 COLMAP points &middot; 12,000 training iterations</p>
+<video controls muted playsinline preload="none" aria-label="City street reconstruction demo" src="City-Street/demo.mp4" poster="City-Street/poster.jpg"></video>
+<div class="line"><h3>Training views</h3><button type="button" onclick="toggle(this)">Show camera frames</button></div>
+<div class="grid">
+<figure><a href="City-Street/frame_000016.png"><img loading="lazy" alt="City street, view 16" src="City-Street/frame_000016.png" data-render="City-Street/frame_000016.png" data-photo="City-Street/frame_000016-photo.jpg"></a>
+<figcaption>View 16 &middot; <a href="City-Street/frame_000016-comparison.jpg">Compare side by side</a></figcaption></figure>
+<figure><a href="City-Street/frame_000036.png"><img loading="lazy" alt="City street, view 36" src="City-Street/frame_000036.png" data-render="City-Street/frame_000036.png" data-photo="City-Street/frame_000036-photo.jpg"></a>
+<figcaption>View 36 &middot; <a href="City-Street/frame_000036-comparison.jpg">Compare side by side</a></figcaption></figure>
+<figure><a href="City-Street/frame_000106.png"><img loading="lazy" alt="City street, view 106" src="City-Street/frame_000106.png" data-render="City-Street/frame_000106.png" data-photo="City-Street/frame_000106-photo.jpg"></a>
+<figcaption>View 106 &middot; <a href="City-Street/frame_000106-comparison.jpg">Compare side by side</a></figcaption></figure>
+</div>
+<details><summary>Watch the source clip and render sequence</summary>
+<p>The silent source clip plays at capture speed. The splat sequence shows four rendered training views per second.</p>
+<div class="pair">
+<figure><video controls muted playsinline preload="metadata" aria-label="City street Source clip" src="City-Street/source.mp4"></video><figcaption><a download href="City-Street/source.mp4">Source clip (MP4)</a></figcaption></figure>
+<figure><video controls muted playsinline preload="metadata" aria-label="City street Splat renders" src="City-Street/City-Street.mp4"></video><figcaption><a download href="City-Street/City-Street.mp4">Splat renders (MP4)</a></figcaption></figure>
+</div></details>
+<h3>Download this scene</h3>
+<div class="links">
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht">LichtFeld project (551 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply">Splat PLY (372 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.zip">COLMAP dataset (105 MB)</a>
+</div></section>
+</main>
+<footer><h2>Reproduce the examples</h2>
+<p>Open a .licht project in LichtFeld Studio or extract the ZIP to load its images, camera poses, points and depth maps. Both scenes used build 13917aac5 of LichtFeld Studio 0.5.5-dev. Each archive includes the reconstruction settings in feedforward.json.</p>
+<p>We sampled four 900 × 1600 frames per second and used a 512-pixel long side for reconstruction. VGGT-Omega ran one pass. LoopMap stopped after five of eight passes. MRNF training used pose refinement, a 0.4 step multiplier, a cap of 1.5 million Gaussians and no depth loss.</p>
+<p>The animations replay the completed reconstructions. The comparisons use training images, so they do not measure accuracy on unseen views.</p>
+<p>Noncommercial research examples using Meta's <a href="https://huggingface.co/facebook/VGGT-Omega/blob/main/LICENSE.txt">VGGT-Omega</a> and <a href="https://github.com/facebookresearch/loopmap/blob/main/LICENSE">LoopMap</a>. Review the <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio#license">licence terms</a> before reuse.</p></footer>
+<script>
+function toggle(button){
+ const section=button.closest('section')
+ const photo=button.textContent==='Show camera frames'
+ button.textContent=photo?'Show splat renders':'Show camera frames'
+ for(const image of section.querySelectorAll('img')){
+   image.parentElement.href=image.src=photo?image.dataset.photo:image.dataset.render
+ }
+}
+</script></html>
