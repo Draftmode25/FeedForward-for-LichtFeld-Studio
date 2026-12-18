@@ -30,7 +30,7 @@ button{background:#9fdec8;color:#101618;font:inherit;border:0;padding:.5em 1em;c
 summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 @media(max-width:650px){.grid{grid-template-columns:1fr}nav,.links{gap:.8em}body{font-size:16px}.pair{gap:7px}}
 </style>
-<nav><strong>FeedForward / LichtFeld Studio</strong><div class="links"><a href="#office">Office</a><a href="#street">Street</a><a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio">GitHub</a></div></nav>
+<nav><strong>FeedForward / LichtFeld Studio</strong><div class="links"><a href="#office">Office</a><a href="#street">Street</a><a href="#park">Public park</a><a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio">GitHub</a></div></nav>
 <main><h1>From video to Gaussian splat</h1>
 <p>Follow the red camera path through each reconstruction. Compare the original frames with the trained splat, then download the scene to explore it in LichtFeld Studio.</p>
 
@@ -87,10 +87,17 @@ summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply">Splat PLY (372 MB)</a>
 <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.zip">COLMAP dataset (105 MB)</a>
 </div></section>
+<section id="park">
+<small>EXAMPLE 03 &nbsp; / &nbsp; LOOPMAP</small>
+<h2>Public park</h2>
+<p>240 views &middot; 100,000 COLMAP points &middot; 30,000 splat training iterations</p>
+<video controls muted playsinline preload="none" aria-label="Public park reconstruction demo" src="Public-Park/demo.mp4" poster="Public-Park/poster.jpg" style="aspect-ratio:9/16;max-width:420px;margin:0 auto"></video>
+<p>FeedForward reconstructed the camera poses and exported the dataset in 2 minutes 31 seconds on an RTX 4070 Ti SUPER. LoopMap inference took 1 minute 57 seconds. Splat training ran separately.</p>
+</section>
 </main>
 <footer><h2>Reproduce the examples</h2>
-<p>Open a .licht project in LichtFeld Studio or extract the ZIP to load its images, camera poses, points and depth maps. Both scenes used build 13917aac5 of LichtFeld Studio 0.5.5-dev. Each archive includes the reconstruction settings in feedforward.json.</p>
-<p>We sampled four 900 × 1600 frames per second and used a 512-pixel long side for reconstruction. VGGT-Omega ran one pass. LoopMap stopped after five of eight passes. MRNF training used pose refinement, a 0.4 step multiplier, a cap of 1.5 million Gaussians and no depth loss.</p>
+<p>Open a .licht project in LichtFeld Studio or extract the ZIP to load its images, camera poses, points and depth maps. The office and street projects used build 13917aac5 of LichtFeld Studio 0.5.5-dev. Each archive includes the reconstruction settings in feedforward.json.</p>
+<p>For the office and street, we sampled four 900 × 1600 frames per second and used a 512-pixel long side for reconstruction. VGGT-Omega ran one pass. LoopMap stopped after five of eight passes. MRNF training used pose refinement, a 0.4 step multiplier, a cap of 1.5 million Gaussians and no depth loss.</p>
 <p>The animations replay the completed reconstructions. The comparisons use training images, so they do not measure accuracy on unseen views.</p>
 <p>Noncommercial research examples using Meta's <a href="https://huggingface.co/facebook/VGGT-Omega/blob/main/LICENSE.txt">VGGT-Omega</a> and <a href="https://github.com/facebookresearch/loopmap/blob/main/LICENSE">LoopMap</a>. Review the <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio#license">licence terms</a> before reuse.</p></footer>
 <script>
