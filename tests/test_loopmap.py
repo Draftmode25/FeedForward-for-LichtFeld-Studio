@@ -75,7 +75,7 @@ class LoopMapTests(TestCase):
 
         with (
             patch("feedforward.licensing.require_ack"),
-            patch.object(installer, "hardware_report", return_value=dict(name="test", message="", supported=True)),
+            patch.object(installer, "hardware_report", return_value=dict(name="test", message="", supported=True, detected=True)),
             patch.object(installer, "interpreter", return_value=Path(__file__)),
             patch.object(installer, "_run", side_effect=run) as runner,
         ):

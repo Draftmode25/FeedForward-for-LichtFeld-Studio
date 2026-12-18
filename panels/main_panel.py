@@ -361,7 +361,7 @@ class FeedForwardPanel(lf.ui.Panel):
         if self._training_active():
             self._status_changed("Stop training before starting reconstruction.", failed=True)
             return
-        if self._hardware and self._hardware.get("supported") is False:
+        if self.key != "loopmap" and self._hardware and self._hardware.get("supported") is False:
             self._status_changed(str(self._hardware["message"]), failed=True)
             return
         needs_install = bool(self._missing_dependencies())
@@ -804,7 +804,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 LOOPMAP_ACCELERATION.index(s.get("accelerate", "auto")),
                 ["Auto", "Balanced", "Low VRAM", "Sparse", "Off"],
             )
-            self._tooltip(ui, "Auto uses Triton when available. Sparse may affect accuracy. Off uses PyTorch.")
+            self._tooltip(ui, "Auto uses available acceleration. Sparse may affect accuracy. Off disables acceleration.")
             if changed:
                 s["accelerate"] = LOOPMAP_ACCELERATION[idx]
                 self.quality = 3
@@ -965,7 +965,7 @@ class FeedForwardPanel(lf.ui.Panel):
                     self._coverage_preview(ui, spec, count)
                     estimate = estimate_gib(self.options, count)
                     ui.text_wrapped(
-                        f"Up to {count} frames. Rough VRAM estimate at this limit: {estimate:.1f} GiB."
+                        f"Up to {count} frames. Rough NVIDIA VRAM estimate at this limit: {estimate:.1f} GiB."
                     )
                     free = (self._hardware or {}).get("free_vram_gib")
                     if free and estimate > free:
@@ -1047,7 +1047,11 @@ class FeedForwardPanel(lf.ui.Panel):
             m = json.loads((dataset / "feedforward.json").read_text(encoding="utf8"))
             ba = m.get("refinement")
             stat = m.get("consistency")
-            detail = f"{MODELS[m['backend']].name} | {m['image_count']} images | {m['points']:,} points | {m['inference_seconds']:.1f}s inference | {m['peak_allocated_gib']:.1f} GiB peak"
+            detail = f"{MODELS[m['backend']].name} | {m['image_count']} images | {m['points']:,} points | {m['inference_seconds']:.1f}s inference"
+            if m.get("device"):
+                detail += f" | {m['device']}"
+            if m.get("peak_allocated_gib") is not None:
+                detail += f" | {m['peak_allocated_gib']:.1f} GiB peak"
             if stat and stat.get("agreement") is not None:
                 detail += f" | {stat['agreement']:.1%} agreement on visible tests"
             if ba:
@@ -1231,8 +1235,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 receipt = self._receipt(spec)
                 try:
                     if accepted:
-                        receipt.parent.mkdir(parents=True, exist_ok=True)
-                        receipt.touch()
+                        licensing.record_review(spec, receipt.name)
                         self._acknowledged.add(spec.key)
                     else:
                         receipt.unlink(missing_ok=True)
@@ -1345,7 +1348,8 @@ class FeedForwardPanel(lf.ui.Panel):
                 self._draw_storage(ui)
                 self._draw_hardware(ui, hardware)
                 ui.text_wrapped(
-                    f"NVIDIA CUDA with native BF16. Minimum {MINIMUM_VRAM_GIB:g} GiB VRAM. Recommended 16 GiB."
+                    "LoopMap selects the compute device automatically. CPU inference can be slow."
+                    if spec.key == "loopmap" else f"NVIDIA CUDA with native BF16. Minimum {MINIMUM_VRAM_GIB:g} GiB VRAM. Recommended 16 GiB."
                 )
             with ui.column():
                 ui.spacing()
@@ -1370,9 +1374,11 @@ class FeedForwardPanel(lf.ui.Panel):
     def _draw_hardware(self, ui: Any, hardware: dict[str, object] | None) -> None:
         if hardware is None:
             self._refresh_hardware()
-            ui.label("Checking NVIDIA hardware...")
+            ui.label("Checking hardware...")
             return
 
+        if self.key == "loopmap" and hardware.get("supported") is not True:
+            hardware = dict(hardware, supported=None, message="LoopMap checks available devices in its worker.")
         total = hardware.get("total_vram_gib")
         free = hardware.get("free_vram_gib")
         with ui.column():
@@ -1404,7 +1410,7 @@ class FeedForwardPanel(lf.ui.Panel):
             row.enabled = (
                 not self._busy()
                 and (self._storage is None or bool(self._storage["package_sufficient"]))
-                and (hardware is None or hardware.get("supported") is not False)
+                and (self.key == "loopmap" or hardware is None or hardware.get("supported") is not False)
             )
             if self._button(
                 row, "Install Dependencies" if missing else "Repair Dependencies", full_width=True

@@ -58,6 +58,15 @@ def receipt(spec):
     return Path.home() / ".lichtfeld/feedforward/acknowledgments" / (spec.key + "-" + key)
 
 
+def record_review(spec, reviewed):
+    """Persist only a positive, explicit decision for exactly the terms just shown."""
+    path = receipt(spec)
+    if reviewed != path.name:
+        raise ValueError("Review the current model terms before confirming.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+
+
 def acknowledged(spec):
     return not restricted(spec) or receipt(spec).is_file()
 

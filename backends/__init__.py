@@ -210,7 +210,7 @@ MODELS = {
             "LoopMap",
             "LoopMap refines its own predictions using a built-in VGGT-Omega network. Only the LoopMap checkpoint is required.",
             "facebookresearch/loopmap",
-            "08f4522114d45e253822280084aba8336fad9a29",
+            "7b8a2a7762b6545a3fb1912db3787881d6349a1a",
             "facebook/loopmap",
             "62fda9617533dc0da792a8ac0062b5fb86dfd051",
             (

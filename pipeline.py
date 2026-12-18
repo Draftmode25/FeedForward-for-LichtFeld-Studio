@@ -14,6 +14,7 @@ import tempfile
 from time import monotonic
 
 from .backends import Backend, MODELS, Progress, estimate_gib, validate
+from . import compute
 from .privacy import redact
 from .licensing import notice, require_ack, usage
 from .extraction import extract_frames, IMAGE_EXTENSIONS
@@ -40,7 +41,7 @@ def signature(s):
         files,
         spec.revision,
         spec.weights_revision,
-        1,
+        compute.preference() if spec.key == "loopmap" else 1,
     ]
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
@@ -108,40 +109,39 @@ def destination(parent, name, fingerprint, fresh, cancel=None):
 def infer(frames, settings, cancel, progress, metrics):
     import torch
 
-    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8:
-        raise RuntimeError("A CUDA GPU with native BF16 is required.")
-    torch.cuda.reset_peak_memory_stats()
-    free, total = torch.cuda.mem_get_info()
-    if total < 7.75 * 2**30:
-        raise RuntimeError("Use a CUDA device with at least 8 GiB nominal VRAM.")
-    estimate = estimate_gib(settings, len(frames))
-    metrics.update(estimated_gib=estimate, free_gib=free / 2**30, gpu=torch.cuda.get_device_name())
-    progress(
-        0.20, f"Estimated {estimate:.1f} GiB, {free / 2**30:.1f} GiB free. No automatic quality reductions."
-    )
     spec = MODELS[settings["backend"]]
-    settings = dict(settings, offline=True)
+    target = compute.select(torch, spec.key)
+    runtime = compute.Runtime(torch, target)
+    estimate = estimate_gib(settings, len(frames)) if target == "cuda" else None
+    metrics.update(device=target, estimated_gib=estimate, free_gib=runtime.free,
+                   gpu=runtime.name if target != "cpu" else None)
+    message = f"{spec.name} on {runtime.name} ({target})"
+    if estimate is not None and runtime.free is not None:
+        message += f". Estimated {estimate:.1f} GiB, {runtime.free:.1f} GiB free."
+    elif target == "cpu":
+        message += ". CPU reconstruction can be slow and needs substantial system memory."
+    progress(0.20, message)
+    settings = dict(settings, offline=True, _target=target)
     reconstruct: Backend = importlib.import_module(f".backends.{spec.key}", __package__).reconstruct
     start = monotonic()
     try:
         result = reconstruct(frames, settings, cancel, progress)
-        torch.cuda.synchronize()
+        allocated, reserved = runtime.finish()
         metrics.update(
             inference_seconds=monotonic() - start,
-            peak_allocated_gib=torch.cuda.max_memory_allocated() / 2**30,
-            peak_reserved_gib=torch.cuda.max_memory_reserved() / 2**30,
+            peak_allocated_gib=allocated,
+            peak_reserved_gib=reserved,
             diagnostics=result.diagnostics,
             scale=result.scale,
         )
         return result
-    except torch.cuda.OutOfMemoryError:
+    except (torch.OutOfMemoryError, MemoryError):
         raise RuntimeError(
-            "CUDA ran out of memory. Reduce frame count or resolution, close GPU apps, "
-            "or enable LoopMap CPU offload."
+            f"{target.upper()} ran out of memory. Reduce frame count or resolution, or close other apps."
         ) from None
     finally:
         gc.collect()
-        torch.cuda.empty_cache()
+        runtime.clear()
 
 
 def trajectory(views):

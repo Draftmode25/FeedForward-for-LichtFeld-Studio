@@ -15,6 +15,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+from . import compute
 from .backends import MODELS
 from .privacy import redact
 
@@ -65,7 +66,9 @@ def hardware_report() -> dict[str, object]:
                 import ctypes
 
                 driver = ctypes.WinDLL("nvcuda.dll", winmode=0x00000800)  # Search System32 only.
-                if driver.cuInit(0) == 100:  # CUDA_ERROR_NO_DEVICE
+                status = driver.cuInit(0)
+                base["cuda_driver_ready"] = status == 0
+                if status == 100:  # CUDA_ERROR_NO_DEVICE
                     base.update(supported=False, message="The CUDA driver found no NVIDIA GPU.")
             except OSError:
                 base.update(
@@ -194,6 +197,8 @@ def missing_dependencies(key, refine=False):
     )
     spec = MODELS[key]
     modules = spec.imports + (["pycolmap"] if refine else [])
+    if key == "loopmap" and os.getenv(compute.DEVICE_ENV, "").strip().lower() == "mlx":
+        modules.append("mlx")
     missing = [name for name in modules if not (site / name).exists()]
     if "huggingface_hub" not in missing and not (site / "huggingface_hub-2.7.0.dist-info").is_dir():
         missing.append("Hugging Face Hub 2.7.0")
@@ -309,8 +314,12 @@ def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_p
     spec = MODELS[key]
     require_ack(spec)
     report = hardware_report()
-    progress(0.01, f"Checking {report['name']}. {report['message']}")
-    if report["supported"] is False:
+    target = compute.wheel_target(report) if key == "loopmap" else "cuda"
+    if key == "loopmap":
+        progress(0.01, f"Preparing LoopMap for {target}")
+    else:
+        progress(0.01, f"Checking {report['name']}. {report['message']}")
+    if key != "loopmap" and report["supported"] is False:
         raise RuntimeError(report["message"])
     if uv is None:
         import lichtfeld as lf
@@ -344,13 +353,14 @@ def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_p
             "Creating isolated environment",
         )
     pip = ["pip", "install", "--python", str(python)]
-    torch = ["torch==2.8.0"]
+    torch = (compute.torch_install(target) if key == "loopmap" else
+             ["--index-url", "https://download.pytorch.org/whl/cu128", "torch==2.8.0"])
     if "torchvision" in spec.imports:
         torch.append("torchvision==0.23.0")
     run(
-        pip + ["--index-url", "https://download.pytorch.org/whl/cu128", *torch],
+        pip + torch,
         0.10,
-        "Installing CUDA 12.8 PyTorch wheels",
+        f"Installing PyTorch for {target}",
     )
     cv = "opencv-python-headless" if key == "loopmap" else "opencv-python"
     deps = [
@@ -363,12 +373,14 @@ def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_p
         "huggingface_hub==2.7.0",
         "tqdm",
     ]
+    if target == "mlx":
+        deps.append("mlx==0.33.0")
     if refine:
         deps.append("pycolmap==3.13.0")
     if key == "lingbot2":
         deps.append("flashinfer-python==0.7.6.post1")
     run(pip + ["--index-url", "https://pypi.org/simple", *deps], 0.48, "Installing inference dependencies")
-    if key == "loopmap" and os.name == "nt":
+    if key == "loopmap" and target == "cuda" and os.name == "nt":
         # PyTorch 2.8 pairs with Triton 3.4. Linux CUDA wheels already depend on Triton.
         try:
             run(
@@ -381,7 +393,7 @@ def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_p
     # LoopMap retained the same package version across the acceleration update.
     reinstall = ["--reinstall-package", spec.module] if key == "loopmap" else []
     run(pip + ["--no-deps", *reinstall, spec.archive], 0.78, "Installing pinned " + spec.name)
-    progress(0.94, "Checking imports and CUDA")
+    progress(0.94, "Checking imports and compute device")
     _run(
         [
             str(python),

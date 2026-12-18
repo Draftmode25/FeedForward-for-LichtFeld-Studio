@@ -196,7 +196,7 @@ the rights to use it under the applicable upstream terms.
 
 ## Hardware and storage
 
-Use an NVIDIA GPU with native BF16. The nominal 8 GiB plugin floor cannot
+For LingBot and VGGT-Omega use NVIDIA with native BF16. Their 8 GiB floor cannot
 guarantee a particular run will fit. Start with Balanced on 16 GiB or Fast
 if other applications use VRAM. Stop training first. Estimates are rough
 planning numbers. There is no automatic quality reduction.
@@ -279,28 +279,62 @@ state from images. CPU offload requires memory-efficient mode. Reduce chunk
 size to save working memory, down to 8192 tokens. LoopMap provides no
 trained confidence map.
 
+### LoopMap devices
+
+This applies only to LoopMap reconstruction. The [LichtFeld host](https://github.com/MrNeRF/LichtFeld-Studio#requirements)
+has its own NVIDIA requirements. On systems without a compatible host, use
+the [standalone worker](docs/DEVELOPMENT.md#standalone-loopmap-worker) and
+transfer the dataset with its notices to a supported training machine.
+
+Setup selects a PyTorch 2.8.0 wheel family from operating system and driver
+hints. The worker checks actual availability before inference. Auto prefers
+CUDA or HIP, then Intel XPU, Apple MPS and finally CPU. Available devices
+depend on the installed build. No device menu is required.
+
+| Target | Requirements and behaviour |
+| --- | --- |
+| NVIDIA | CUDA 12.8 build, SM70 or newer. FP16 for SM70/75 and BF16 for SM80+. |
+| AMD GPU | Linux ROCm 6.4 wheel, compatible GPU and drivers. PyTorch exposes HIP through its CUDA namespace. |
+| Intel GPU | XPU wheel and compatible Intel drivers on Linux or Windows. |
+| Apple Silicon | Standard macOS arm64 PyTorch uses MPS. Optional native MLX (macOS 15+ arm64) uses the same verified safetensors. |
+| CPU | Float32 PyTorch. No CUDA or dedicated VRAM required. Use a small frame count first. Large jobs can exhaust RAM or take a long time. |
+
+For diagnostics or a mixed-hardware machine, set the process environment
+variable `FEEDFORWARD_LOOPMAP_DEVICE` before launching to `auto`, `cuda`,
+`rocm`, `xpu`, `mps`, `mlx` or `cpu`. To opt into MLX, set `mlx` on
+Apple Silicon and repair dependencies. Repair also switches wheel families
+after a hardware change. Clear the override to restore automatic selection.
+Explicit requests fail if the device is unavailable. Inference errors
+do not trigger an automatic CPU rerun. Use a fresh dataset when comparing
+devices so matching previous results are not reused.
+
+See the [upstream platform notes](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/docs/installation.md).
+CPU and NVIDIA execution were checked with small test models. ROCm, XPU,
+MPS and MLX remain experimental here pending real hardware validation.
+
 ### LoopMap acceleration
 
 On first use after upgrading, connect to the internet so the plugin can
 refresh the LoopMap package. Your existing verified weights stay in place.
-On Windows, setup also attempts to install triton-windows 3.4.0.post21
+For Windows CUDA, setup also attempts to install triton-windows 3.4.0.post21
 in the isolated LoopMap environment. The first run can spend time compiling kernels.
 
 Leave **Advanced model settings > Acceleration** on **Auto** for normal use.
-It selects Balanced on compatible CUDA systems and falls back to PyTorch if
-the upstream Triton probe fails. Progress shows which path ran. Look in
+It selects Triton where supported, portable PyTorch on other compatible
+accelerators, or ordinary PyTorch on CPU. MLX uses native kernels. Progress shows which path ran. Look in
 `feedforward.json` under `diagnostics` for the actual acceleration preset,
 weight quantization and token chunk size.
 
-- **Balanced** requires working Triton and switches to sampled attention on larger inputs.
+- **Balanced** switches to sampled attention on larger inputs.
 - **Low VRAM** reduces caching and caps chunks at 16,384 tokens when memory-efficient inference is enabled.
 - **Sparse** uses sampled attention even on small inputs and can affect accuracy.
 - **Off** disables acceleration and INT8 weight storage while keeping your chunk and offload controls.
 
-The three explicit accelerated modes require Triton. If compilation fails,
-try **Off**. With memory-efficient inference enabled, the other modes use
-INT8 storage for supported trunk weights. The **Offload to system RAM**
-setting remains independent of the acceleration preset.
+Explicit presets can use portable PyTorch without Triton. Try **Off** for
+troubleshooting. Memory-efficient mode can use INT8 trunk weights on
+accelerators. CPU runs without weight quantization. CPU and Apple unified
+memory paths skip redundant host offload. The manifest records the actual
+device and engine. Unavailable peak-memory counters are null.
 
 ## Geometry and training
 

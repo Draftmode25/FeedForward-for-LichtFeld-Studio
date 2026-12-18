@@ -10,8 +10,13 @@
   receipts, including manual, cached and offline paths. Hub gates remain separate.
 - Write model usage notices and JSON metadata for new reconstructions.
   Restrict logged diagnostics and published settings.
-- Package legal documents via the explicit allowlist. No changes to inference,
-  performance presets, model pins or training settings.
+- Package legal documents via the explicit allowlist. Keep existing example assets.
+- Update LoopMap to [7b8a2a77](https://github.com/facebookresearch/loopmap/commit/7b8a2a7762b6545a3fb1912db3787881d6349a1a)
+  for automatic device selection, portable PyTorch acceleration, ROCm,
+  Intel XPU, Apple MPS, optional MLX and CPU. Keep the checkpoint, CUDA
+  acceleration presets, training settings and other backend pins.
+- Match dependency installation, memory reporting and offload behaviour
+  to the selected LoopMap device. Document standalone worker use.
 
 ## 1.1.0 (2026-12-16)
 

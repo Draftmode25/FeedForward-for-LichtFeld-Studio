@@ -101,7 +101,7 @@ class LicensingTests(unittest.TestCase):
             names = archive.namelist()
             self.assertCountEqual(names, ["feedforward/" + p for p in package_plugin.FILES])
             for name in ("LICENSE", "COPYRIGHT", "PRIVACY.md", "THIRD_PARTY_NOTICES.md",
-                         "README.md", "SETUP.md", "licensing.py", "privacy.py"):
+                         "README.md", "SETUP.md", "licensing.py", "privacy.py", "compute.py"):
                 self.assertIn("feedforward/" + name, names)
             for path in (root / "LICENSES").glob("*.txt"):
                 self.assertEqual(archive.read("feedforward/LICENSES/" + path.name), path.read_bytes())

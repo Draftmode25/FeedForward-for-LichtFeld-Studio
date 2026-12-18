@@ -36,9 +36,9 @@ directly from GitHub and Hugging Face respectively.
 
 ### LoopMap
 
-- [facebookresearch/loopmap](https://github.com/facebookresearch/loopmap/tree/08f4522114d45e253822280084aba8336fad9a29) at `08f4522114d45e253822280084aba8336fad9a29`
+- [facebookresearch/loopmap](https://github.com/facebookresearch/loopmap/tree/7b8a2a7762b6545a3fb1912db3787881d6349a1a) at `7b8a2a7762b6545a3fb1912db3787881d6349a1a`
 - [facebook/loopmap model card](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/README.md) at `62fda9617533dc0da792a8ac0062b5fb86dfd051`
-- [FAIR Noncommercial Research License v1 source terms](https://github.com/facebookresearch/loopmap/blob/08f4522114d45e253822280084aba8336fad9a29/LICENSE). Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads.
+- [FAIR Noncommercial Research License v1 source terms](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE). Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads.
 - [Checkpoint terms](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/LICENSE)
 
 The two Meta checkpoint license Git blobs at these revisions match the
@@ -81,7 +81,7 @@ projects and separate model access requests.
   The general-purpose release is intended for in-the-wild use. Follow
   upstream guidance on the reproduction checkpoint for formal benchmarks.
 - LoopMap, Pan et al., Structure-from-Motion by Looping a Feedforward
-  Transformer. [Code license](https://github.com/facebookresearch/loopmap/blob/08f4522114d45e253822280084aba8336fad9a29/LICENSE)
+  Transformer. [Code license](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE)
   and [gated checkpoint](https://huggingface.co/facebook/loopmap).
   [Project and citation](https://facebookresearch.github.io/loopmap/).
 
@@ -209,7 +209,7 @@ outputs. They cannot clear model, codec, patent or content rights.
 
 | External component and source | Revision and credit | Terms and caveats |
 | --- | --- | --- |
-| [PyTorch](https://github.com/pytorch/pytorch/blob/v2.8.0/LICENSE) and [torchvision](https://github.com/pytorch/vision/blob/v0.23.0/LICENSE) | 2.8.0 CUDA 12.8, vision 0.23.0 where requested. Facebook, Idiap, DeepMind, NEC and other listed holders, vision credits Soumith Chintala | BSD-3-Clause plus wheel notices and NVIDIA terms |
+| [PyTorch](https://github.com/pytorch/pytorch/blob/v2.8.0/LICENSE) and [torchvision](https://github.com/pytorch/vision/blob/v0.23.0/LICENSE) | 2.8.0 (cu128, rocm6.4, xpu, macOS or CPU build), vision 0.23.0 where requested. Facebook, Idiap, DeepMind, NEC and other listed holders, vision credits Soumith Chintala | BSD-3-Clause plus wheel notices and NVIDIA terms |
 | [FlashInfer](https://github.com/flashinfer-ai/flashinfer/blob/v0.7.6.post1/LICENSE) | flashinfer-python 0.7.6.post1, FlashInfer contributors, LingBot 2 | Apache-2.0. Check generated kernels, optional binaries and CUTLASS separately |
 | [Triton](https://github.com/triton-lang/triton/blob/v3.4.0/LICENSE) and [Windows port](https://github.com/woct0rdho/triton-windows) | 3.4.0 with Torch where resolved, optional Windows 3.4.0.post21. Philippe Tillet, OpenAI and port contributors | MIT core. The Windows wheel inspected contains ptxas and TinyCC (tcc.exe). Review LLVM, NVIDIA compiler and [TinyCC](https://bellard.org/tcc/) LGPL and runtime notices separately |
 | [OpenCV](https://github.com/opencv/opencv) and [Python builds](https://github.com/opencv/opencv-python) | OpenCV contributors and Olli-Pekka Heinisuo. >=4.8,<5, Omega <4.12, LoopMap headless | Apache-2.0 core, MIT packaging. Review LICENSE-3RD-PARTY.txt for FFmpeg, codec and GUI libraries |
@@ -223,6 +223,27 @@ outputs. They cannot clear model, codec, patent or content rights.
 | [uv](https://github.com/astral-sh/uv), [Python](https://github.com/python/cpython) | host supplied, Astral contributors and Python Software Foundation and predecessors | MIT or Apache-2.0, PSF and component notices respectively |
 | [TVM FFI](https://github.com/apache/tvm-ffi), [Ninja](https://github.com/ninja-build/ninja) | transitive or build tools, Apache Software Foundation and Ninja contributors, unpinned | Apache-2.0, retain applicable notices |
 | [Visual Studio Build Tools](https://visualstudio.microsoft.com/license-terms/) | external Microsoft tools for applicable Windows builds, unpinned | Edition-specific proprietary terms. Check eligibility and redistribution rights |
+
+### LoopMap device options
+
+The [multi-device revision](https://github.com/facebookresearch/loopmap/pull/21)
+retains the same source agreement and checkpoint. The installed wheel
+family varies. No additional frameworks or drivers are packaged here.
+
+- Optional [MLX 0.33.0](https://github.com/ml-explore/mlx/blob/v0.33.0/LICENSE)
+  and [mlx-metal](https://pypi.org/project/mlx-metal/0.33.0/) on Apple Silicon.
+  MLX copyright © 2023 Apple Inc., MIT. Preserve the copyright and permission
+  notice for copies or substantial portions. Check the Metal wheel and
+  [Apple SDK agreements](https://developer.apple.com/support/terms/) separately.
+- [AMD ROCm](https://github.com/ROCm/ROCm) with the PyTorch ROCm 6.4 build,
+  AMD and component contributors. [Intel XPU](https://docs.pytorch.org/docs/stable/notes/get_start_xpu.html)
+  with the PyTorch XPU build, Intel and other contributors. Drivers,
+  compilers, ROCm libraries and Intel oneAPI components are separately
+  obtained or supplied in wheels. They have component-specific licenses
+  and notices. Verify the actual build and redistribution terms before
+  any bundling. No independent driver version or commercial grant is assumed.
+
+These device options do not change FAIR use, result or attribution conditions.
 
 ### Observed transitive packages
 

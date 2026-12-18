@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from ..compute import namespace
 from . import Result
 from .geometry import checkpoint, view, array
 
@@ -40,6 +41,7 @@ def _configure_compiler():
 
 
 def _memory_options(settings, memory_type):
+    target = settings.get("_target", "cuda")
     if not settings["efficient"]:
         return "off"
     tokens = settings["chunk_tokens"]
@@ -47,13 +49,15 @@ def _memory_options(settings, memory_type):
         tokens = min(tokens, memory_type.from_preset("low_vram").chunk_tokens)
     return memory_type(
         chunk_tokens=tokens,
-        host_offload_above_patches=0 if settings["offload"] else None,
-        quantize_weights=settings.get("accelerate", "auto") != "off",
+        host_offload_above_patches=0 if settings["offload"] and target not in ("cpu", "mps", "mlx") else None,
+        quantize_weights=target != "cpu" and settings.get("accelerate", "auto") != "off",
     )
 
 
 def reconstruct(frames, settings, cancel, progress):
-    _configure_compiler()
+    target = settings["_target"]
+    if target == "cuda":
+        _configure_compiler()
     import torch
     from loopmap import AdaptiveStoppingConfig, LoopMapper, MemoryEfficientInference, load_image_sequence
 
@@ -61,16 +65,15 @@ def reconstruct(frames, settings, cancel, progress):
     requested = settings.get("accelerate", "auto")
     mapper = LoopMapper.from_checkpoint(
         checkpoint(settings),
-        device="cuda",
+        device=namespace(target),
         accelerate=requested,
         memory_efficient=_memory_options(settings, MemoryEfficientInference),
     )
     accel = mapper.accelerated_inference
     memory = mapper.memory_efficient_inference
     mode = accel.preset if accel else "off"
-    label = f"Triton ({mode})" if accel else "PyTorch"
-    if requested == "auto" and not accel:
-        label += " (Triton unavailable)"
+    engine = "mlx" if target == "mlx" else (accel.backend if accel else "pytorch")
+    label = f"{target} / {engine} ({mode})"
     sequence = load_image_sequence(frames, long_side=settings["resolution"])
     if cancel.is_set():
         raise InterruptedError()
@@ -106,6 +109,8 @@ def reconstruct(frames, settings, cancel, progress):
         passes=run.executed_steps,
         stop_step=run.stop_step,
         acceleration=mode,
+        engine=engine,
+        device=target,
         quantized_weights=bool(memory and memory.quantize_weights),
         chunk_tokens=memory.chunk_tokens if memory else None,
     )

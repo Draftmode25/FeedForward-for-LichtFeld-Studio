@@ -26,14 +26,13 @@ def check(key, refine):
     from feedforward.backends import MODELS
     import torch
 
-    if not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8:
-        raise RuntimeError("Select a CUDA device with native BF16 support.")
-    if torch.cuda.get_device_properties(0).total_memory < 7.75 * 1024**3:
-        raise RuntimeError("Select a GPU with at least 8 GiB VRAM.")
+    from feedforward.compute import select
+
+    target = select(torch, key)
     for module in MODELS[key].imports + (["pycolmap"] if refine else []):
         importlib.import_module(module)
     importlib.import_module("feedforward.backends." + key).check_imports()
-    print(MODELS[key].name, torch.__version__, torch.cuda.get_device_name(0), "ready")
+    print(MODELS[key].name, torch.__version__, target, "ready")
 
 
 def main():

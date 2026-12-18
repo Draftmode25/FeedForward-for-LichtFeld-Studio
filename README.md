@@ -49,9 +49,9 @@ to train from the reconstructed cameras and images.
 
 | Scene | Training views | Source clip | Downloads |
 | --- | ---: | --- | --- |
-| [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#office) | 72 | 18 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.zip) |
-| [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street) | 120 | 30 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.zip) |
-| [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#park) | 240 | 1 minute 54 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.zip) |
+| [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#office) | 72 | 18 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library-with-notices.zip) |
+| [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street) | 120 | 30 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street-with-notices.zip) |
+| [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#park) | 240 | 1 minute 54 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park-with-notices.zip) |
 
 Original footage and frames © 2026 Joshua Trapani (Draftmode25). No new
 footage license or redistribution permission is offered. Office library uses
@@ -160,8 +160,12 @@ Access**, **Download Model**, then **Choose input for LoopMap** or
 **Go to Reconstruct** for VGGT-Omega. No terminal or
 manual file transfer is required. See [account, token and offline options](SETUP.md#model-access).
 
-Windows target: NVIDIA CUDA with native BF16, at least 8 GiB nominal VRAM
-for the plugin check, 16 GiB recommended. A specific run may require more.
+**Hardware:** LichtFeld Studio itself still requires a supported NVIDIA system.
+LoopMap now [selects its inference device automatically](SETUP.md#loopmap-devices).
+The reconstruction worker can also run separately on compatible ROCm,
+Intel XPU, Apple Silicon or CPU systems. This does not port the editor
+or splat trainer. The other three backends still require NVIDIA CUDA with
+native BF16 and at least 8 GiB nominal VRAM. 16 GiB is recommended.
 Budget about 20 GiB free for a first setup plus dataset space. LingBot 2
 also needs the CUDA toolkit and a compatible MSVC x64 build environment.
 

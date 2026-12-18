@@ -9,14 +9,14 @@ kept for upgrades. There is no installation-time import of Torch in the GUI.
 1. `panels/main_panel.py` snapshots the controls, checks the hardware,
    and starts a background job. `installer.py` uses the bundled uv and host
    interpreter for a separate environment per model. It checks imports and
-   CUDA in a fresh process. `native_runtime.py` handles Windows python3.dll.
+   the chosen device in a fresh process. `native_runtime.py` handles Windows python3.dll.
 2. `runtime.py` launches `worker.py` with isolated Python paths, JSON settings
    over stdin and progress on stdout. The parent owns a temporary staging
    folder on the output volume. Cancellation signals the worker, then stops
    an unresponsive process after a grace period.
 3. `pipeline.py` fingerprints inputs and settings, prepares images through
-   `extraction.py`, dispatches the chosen adapter, and records peak CUDA
-   allocation. Completed runs are renamed into place. The parent waits for
+   `extraction.py`, dispatches the chosen adapter, and records device memory
+   peaks where supported. Completed runs are renamed into place. The parent waits for
    worker exit before handing a result to LichtFeld on the UI thread.
 4. `refinement.py` optionally matches mutual SIFT features in nearby frames,
    performs fundamental matrix RANSAC, joins observations, triangulates with
@@ -76,7 +76,7 @@ are (0,0), so the COLMAP principal point and measured observations shift
 by (+0.5,+0.5). Inverting a rigid pose gives R transpose and negative R
 transpose times the center. Export uses scalar-first Hamilton quaternions.
 See [COLMAP format](https://colmap.github.io/format.html) and
-[LoopMap calibration](https://github.com/facebookresearch/loopmap/blob/08f4522114d45e253822280084aba8336fad9a29/loopmap/utils/colmap.py).
+[LoopMap calibration](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/loopmap/utils/colmap.py).
 
 LingBot 2 retains its 512 x 288 cover resize and causal loader. A future
 mixed-mode checkpoint needs a separate verified adapter and matching
@@ -117,3 +117,50 @@ frames using Balanced and CPU offload. It stopped at pass four and exported
 5,000 points. VGGT-Omega has only had untrained CUDA API and shape probes.
 Long trajectories, training convergence, comparative quality and memory
 estimates on other devices remain unverified.
+
+## Standalone LoopMap worker
+
+The worker API can reconstruct without importing LichtFeld. It does not
+train or open a scene. Use Python 3.12 and uv on PATH from the unpacked
+plugin directory. Run the following in one Python session. First review
+the terms, including the linked model card, FAIR policy and DINOv3 license.
+
+```python
+import worker
+worker.bootstrap()
+from feedforward import installer, licensing, runtime
+from feedforward.backends import MODELS
+spec = MODELS["loopmap"]
+print(licensing.notice(licensing.usage(spec)))
+print(licensing.receipt(spec).name)
+```
+
+Only if you understand the restrictions, confirm the exact review identifier
+printed above by entering it manually in place of the placeholder.
+This records the same local acknowledgement as Setup. It cannot grant Hub
+access. Obtain individual approval and download the official pinned
+model.safetensors via your authorized Hub account separately.
+
+```python
+import shutil, sys, threading
+licensing.record_review(spec, "paste the reviewed identifier here")
+cancel = threading.Event()
+installer.install_dependencies(cancel, print, spec.key,
+                               uv=shutil.which("uv"), host_python=sys.executable)
+```
+
+For repeat offline runs use the existing reviewed installation and skip
+the installer. Initialize cancel = threading.Event() in each new session. Update the paths below. For a video set input_is_images
+to False. Use the original release environment per model, never a combined
+redistribution of these runtimes.
+
+```python
+job = dict(spec.options(0), input_is_images=True, input_path="/data/frames",
+           output_dir="/data/results", point_budget=100000, offline=True,
+           checkpoint="/data/model.safetensors")
+print(runtime.run_worker(job, cancel, print))
+```
+
+The parent uses a separate environment under ~/.lichtfeld/feedforward/envs.
+Do not invoke these steps inside an active plugin or reuse confidential
+credentials as job settings. No gated checkpoint is downloaded implicitly.
