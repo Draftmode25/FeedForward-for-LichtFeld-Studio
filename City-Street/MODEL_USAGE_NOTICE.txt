@@ -29,7 +29,7 @@ Component terms: FAIR-Noncommercial-Research-License-v1.txt, DINOv3-License.txt
 FAIR policy: https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE
 Redistribution: Distribute covered FAIR materials and derivatives only under the agreement and provide a copy. Review rights before sharing results.
 FeedForward version: Not recorded by the original run
-Scope: The proposed GPL-3.0-or-later change covers original FeedForward software from 1.1.1 only. Earlier software retains its original terms. No software license automatically applies to footage or datasets.
+Scope: GPL-3.0-or-later covers original FeedForward code from 1.2.0. The 1.1.1 proposal mentioned in archived notices shipped as 1.2.0. Earlier software retains its original terms. No software license automatically applies to footage or datasets.
 Warning: Experimental. Geometry, scale and poses may be wrong. Expect artifacts, possible failures and data loss. Keep backups. Independently validate before precision or safety-critical use. Model prohibitions still apply.
 Checkpoint source: Revision from original manifest
 
