@@ -1,0 +1,41 @@
+Office Library | examples-v1
+
+Original footage and extracted frames © 2026 Joshua Trapani (Draftmode25).
+All rights reserved. No new footage license or redistribution permission is granted.
+Seek permission for reuse beyond existing rights and statutory exceptions.
+The creator reports filming the footage and checking it for identifiable third parties.
+No independent privacy or location clearance is asserted.
+
+These examples demonstrate experimental, model-generated reconstructions for
+noncommercial research. FAIR applies to use of the research materials and
+their outputs and results. Treat downstream scenes, splats, renders and demos
+as research-only. Do not use for commercial promotion without clearance.
+Check separate rights before further distribution. Acknowledge use of Meta
+research materials in relevant publications. No ownership transfer is implied.
+
+FeedForward model usage
+
+Backend: omega
+Model: VGGT-Omega
+Code revision: 48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6
+Checkpoint revision: 1041e80fc0e911235d3426b0a3d9a81075111a53
+License: FAIR Noncommercial Research License v1
+License URL: https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/LICENSE
+Model card: https://huggingface.co/facebook/VGGT-Omega/tree/1041e80fc0e911235d3426b0a3d9a81075111a53
+Model terms URL: https://huggingface.co/facebook/VGGT-Omega/blob/main/LICENSE.txt
+Restrictions: Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads.
+Attribution: VGGT-Omega by Meta Platforms, Inc. and affiliates. Acknowledge the research materials and DINOv3 in relevant research publications.
+Component terms: FAIR-Noncommercial-Research-License-v1.txt, DINOv3-License.txt
+FAIR policy: https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/LICENSE
+Redistribution: Distribute covered FAIR materials and derivatives only under the agreement and provide a copy. Review rights before sharing results.
+FeedForward version: Not recorded by the original run
+Scope: The proposed GPL-3.0-or-later change covers original FeedForward software from 1.1.1 only. Earlier software retains its original terms. No software license automatically applies to footage or datasets.
+Warning: Experimental. Geometry, scale and poses may be wrong. Expect artifacts, possible failures and data loss. Keep backups. Independently validate before precision or safety-critical use. Model prohibitions still apply.
+Checkpoint source: Revision from original manifest
+
+Original release files (SHA-256)
+Office-Library.licht sha256:49c4151603d487cc030a1ceacbdf03c6730410124c72c3e49edbc7c69c0f5093
+Office-Library.ply sha256:c3fbc121006295cebe8697e37e3b5c32cc1cf801d61c3597c86d3eff32f7e4a0
+Office-Library.zip sha256:0f12235a4eb18ae925839dc811cf22672c6af1bccb30a53f3531faf8e2c1ebdd
+
+In the separately prepared archive, only notices, legal texts and manifest metadata were added.

@@ -1,0 +1,41 @@
+City Street | examples-v1
+
+Original footage and extracted frames © 2026 Joshua Trapani (Draftmode25).
+All rights reserved. No new footage license or redistribution permission is granted.
+Seek permission for reuse beyond existing rights and statutory exceptions.
+The creator reports filming the footage and checking it for identifiable third parties.
+No independent privacy or location clearance is asserted.
+
+These examples demonstrate experimental, model-generated reconstructions for
+noncommercial research. FAIR applies to use of the research materials and
+their outputs and results. Treat downstream scenes, splats, renders and demos
+as research-only. Do not use for commercial promotion without clearance.
+Check separate rights before further distribution. Acknowledge use of Meta
+research materials in relevant publications. No ownership transfer is implied.
+
+FeedForward model usage
+
+Backend: loopmap
+Model: LoopMap
+Code revision: c9000a8307def5920f118fdb3dc70438f164d3f6
+Checkpoint revision: 62fda9617533dc0da792a8ac0062b5fb86dfd051
+License: FAIR Noncommercial Research License v1
+License URL: https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE
+Model card: https://huggingface.co/facebook/loopmap/tree/62fda9617533dc0da792a8ac0062b5fb86dfd051
+Model terms URL: https://huggingface.co/facebook/loopmap/blob/main/LICENSE
+Restrictions: Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads.
+Attribution: LoopMap by Meta Platforms, Inc. and affiliates, using VGGT-Omega and a DINOv3 encoder. Acknowledge LoopMap and applicable VGGT-Omega and DINOv3 materials in relevant research publications.
+Component terms: FAIR-Noncommercial-Research-License-v1.txt, DINOv3-License.txt
+FAIR policy: https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE
+Redistribution: Distribute covered FAIR materials and derivatives only under the agreement and provide a copy. Review rights before sharing results.
+FeedForward version: Not recorded by the original run
+Scope: The proposed GPL-3.0-or-later change covers original FeedForward software from 1.1.1 only. Earlier software retains its original terms. No software license automatically applies to footage or datasets.
+Warning: Experimental. Geometry, scale and poses may be wrong. Expect artifacts, possible failures and data loss. Keep backups. Independently validate before precision or safety-critical use. Model prohibitions still apply.
+Checkpoint source: Revision from original manifest
+
+Original release files (SHA-256)
+City-Street.licht sha256:5867cae3f5fb92fc364dd64614e94dc2f04e5e6de5bd464021c42e0a910180c5
+City-Street.ply sha256:9f7152e038474eb86a3947ef72d6698c86c61cacb727cfc5e63f8a80f65bb7c1
+City-Street.zip sha256:627503800783a43e54875e004448ed6c9b9c4ff670838a0b233ccd140062a92c
+
+In the separately prepared archive, only notices, legal texts and manifest metadata were added.
