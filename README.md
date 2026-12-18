@@ -1,8 +1,21 @@
 # FeedForward for LichtFeld Studio
 
-Turn a video or ordered photos into a COLMAP scene for Gaussian splatting.
-Choose a streaming, global or iterative backend, inspect the reconstructed
-cameras and point cloud in LichtFeld, then start training when ready.
+**Go from handheld video to a 3D reconstruction in minutes.** FeedForward
+estimates where the camera was for each frame, builds a point cloud and
+exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
+Studio. Start with a video or ordered photos.
+
+| Example | Input views | LoopMap reconstruction and export |
+| --- | ---: | ---: |
+| City street | 120 | 29 seconds |
+| Public park | 240 | 2 minutes 31 seconds |
+
+Measured on an RTX 4070 Ti SUPER. Times include frame preparation,
+reconstruction and dataset export. Gaussian splat training is a separate step.
+Runtime varies with frame count, settings and GPU. In a separate five-pass
+street test, LoopMap inference dropped from 53.11 seconds in FeedForward 1.0.0
+to 20.97 seconds in 1.1.0. See the
+[benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
 **Version 1.1.0**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting.
@@ -24,15 +37,16 @@ https://github.com/user-attachments/assets/966e4c15-50a1-42d5-8d08-8622f8dded9c
 ## Examples
 
 [Compare the source footage and splat renders](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/)
-at matching camera positions. Both scenes include silent clips, full-resolution
+at matching camera positions. The office and street examples include silent clips, full-resolution
 comparisons and [downloadable projects and datasets](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/tag/examples-v1).
 
 | Scene | Training views | Source clip | Downloads |
 | --- | ---: | --- | --- |
 | [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#office) | 72 | 18 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.zip) |
 | [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street) | 120 | 30 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.zip) |
+| [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#park) | 240 | 1 minute 54 seconds | [Watch the demo](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#park) |
 
-Meta's [model licences](#license) restrict both examples to noncommercial research.
+Meta's [model licences](#license) restrict these examples to noncommercial research.
 
 ## Choose a model
 
