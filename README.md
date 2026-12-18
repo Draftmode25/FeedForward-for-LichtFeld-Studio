@@ -20,7 +20,7 @@ street test, LoopMap inference dropped from 53.11 seconds in FeedForward 1.0.0
 to 20.97 seconds in 1.1.0. See the
 [benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
-**Version 1.1.1**. See the [installation and model setup guide](SETUP.md)
+**Version 1.2.0**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting.
 
 ## From video to Gaussian splat

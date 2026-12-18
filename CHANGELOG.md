@@ -1,6 +1,27 @@
 # Changelog
 
-## 1.1.1 (prepared for review)
+## 1.2.0 (2026-12-18)
+
+### Experimental hardware support
+
+**Apple Silicon (MPS and MLX), AMD GPUs (ROCm), Intel GPUs (XPU) and
+older NVIDIA SM70/75 GPUs were not tested on physical hardware for this
+release.** Installation or reconstruction may fail, and results may be
+incorrect. Use caution, keep backups and try a short clip before a large job.
+
+Testing used small, untrained LoopMap networks on Windows with a Ryzen 5
+9600X CPU and an RTX 4070 Ti SUPER, including CUDA with and without Triton.
+The CPU-only PyTorch build was also tested. We did not validate Intel CPUs,
+Linux or macOS installations, full pretrained reconstruction quality or
+performance, live gated sign-in, or an end-to-end LichtFeld session for
+this release. Simulated checks cannot establish hardware compatibility.
+
+These options apply only to LoopMap reconstruction. LichtFeld Studio and
+its splat trainer still require supported NVIDIA hardware. See the
+[standalone worker instructions](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/v1.2.0/docs/DEVELOPMENT.md#standalone-loopmap-worker)
+for machines without a compatible host.
+
+### Changes
 
 - License original FeedForward code under GPL-3.0-or-later going forward.
   Earlier PolyForm and GPL distributions retain their own grants.

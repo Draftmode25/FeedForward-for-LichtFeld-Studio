@@ -309,8 +309,7 @@ do not trigger an automatic CPU rerun. Use a fresh dataset when comparing
 devices so matching previous results are not reused.
 
 See the [upstream platform notes](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/docs/installation.md).
-CPU and NVIDIA execution were checked with small test models. ROCm, XPU,
-MPS and MLX remain experimental here pending real hardware validation.
+CPU and NVIDIA execution were checked with small test models. ROCm, XPU, MPS, MLX and older NVIDIA SM70/75 GPUs are untested on real hardware here and may fail. See the [validation limits](CHANGELOG.md#experimental-hardware-support).
 
 ### LoopMap acceleration
 
