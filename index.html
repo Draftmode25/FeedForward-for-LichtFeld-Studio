@@ -38,6 +38,7 @@ summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 <small>EXAMPLE 01 &nbsp; / &nbsp; VGGT-Omega</small>
 <h2>Office library</h2>
 <p>72 views from 00:32 to 00:50 &middot; 350,000 COLMAP points &middot; 12,000 training iterations</p>
+<p>Reconstruction and dataset export took 30 seconds on an RTX 4070 Ti SUPER. Splat training ran separately.</p>
 <video controls muted playsinline preload="none" aria-label="Office library reconstruction demo" src="Office-Library/demo.mp4" poster="Office-Library/poster.jpg"></video>
 <div class="line"><h3>Training views</h3><button type="button" onclick="toggle(this)">Show camera frames</button></div>
 <div class="grid">
@@ -65,6 +66,7 @@ summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 <small>EXAMPLE 02 &nbsp; / &nbsp; LoopMap</small>
 <h2>City street</h2>
 <p>120 views from 00:00 to 00:30 &middot; 350,000 COLMAP points &middot; 12,000 training iterations</p>
+<p>Reconstruction and dataset export took 68 seconds for this download and 29 seconds on a repeat run with FeedForward 1.1.0 and a warm kernel cache. Both runs used an RTX 4070 Ti SUPER. Splat training ran separately.</p>
 <video controls muted playsinline preload="none" aria-label="City street reconstruction demo" src="City-Street/demo.mp4" poster="City-Street/poster.jpg"></video>
 <div class="line"><h3>Training views</h3><button type="button" onclick="toggle(this)">Show camera frames</button></div>
 <div class="grid">
@@ -93,7 +95,12 @@ summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 <p>240 views &middot; 100,000 COLMAP points &middot; 30,000 splat training iterations</p>
 <video controls muted playsinline preload="none" aria-label="Public park reconstruction demo" src="Public-Park/demo.mp4" poster="Public-Park/poster.jpg" style="aspect-ratio:9/16;max-width:420px;margin:0 auto"></video>
 <p>FeedForward reconstructed the camera poses and exported the dataset in 2 minutes 31 seconds on an RTX 4070 Ti SUPER. LoopMap inference took 1 minute 57 seconds. Splat training ran separately.</p>
-</section>
+<h3>Download this scene</h3>
+<div class="links">
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.licht">LichtFeld project (1.64 GB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.ply">Splat PLY (1.24 GB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.zip">COLMAP dataset (584 MB)</a>
+</div></section>
 </main>
 <footer><h2>Reproduce the examples</h2>
 <p>Open a .licht project in LichtFeld Studio or extract the ZIP to load its images, camera poses, points and depth maps. The office and street projects used build 13917aac5 of LichtFeld Studio 0.5.5-dev. Each archive includes the reconstruction settings in feedforward.json.</p>
