@@ -1,9 +1,9 @@
 [project]
 name = "FeedForward"
-version = "1.1.0"
+version = "1.1.1"
 description = "FeedForward for LichtFeld Studio. Streaming, global and iterative neural reconstruction to COLMAP."
-license = "PolyForm-Noncommercial-1.0.0"
-authors = [{ name = "LichtFeld Studio plugin community" }]
+license = "GPL-3.0-or-later"
+authors = [{ name = "Joshua Trapani (Draftmode25)" }]
 
 [tool.lichtfeld]
 display_name = "Feed Forward"
@@ -12,4 +12,4 @@ entry_point = "__init__"
 plugin_api = ">=1,<2"
 lichtfeld_version = ">=0.4.2"
 required_features = []
-author = "LichtFeld Studio plugin community"
+author = "Joshua Trapani (Draftmode25)"

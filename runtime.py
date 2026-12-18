@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Host half of the worker protocol. Return only after the CUDA process exits."""
 
 import json
@@ -9,9 +12,9 @@ import threading
 import time
 import sys
 import tempfile
-from collections import deque
 
 from .installer import interpreter, DependencyCheckError
+from .privacy import redact
 
 
 def run_worker(settings, cancel, progress):
@@ -64,7 +67,7 @@ def _run(settings, cancel, progress, signal, secret="", on_device=None):
         cmd,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL if private else subprocess.STDOUT,
+        stderr=subprocess.DEVNULL,
         env=env,
         text=True,
         encoding="utf8",
@@ -80,7 +83,6 @@ def _run(settings, cancel, progress, signal, secret="", on_device=None):
                 lines.put(None)
 
         threading.Thread(target=read, daemon=True).start()
-        tail = deque(maxlen=24)
         failure = result = deadline = None
         try:
             proc.stdin.write(json.dumps(settings) + "\n")
@@ -110,16 +112,14 @@ def _run(settings, cancel, progress, signal, secret="", on_device=None):
                 if line is None:
                     break
                 if not line.startswith("FF_EVENT "):
-                    if line and not private:
-                        tail.append(line[-500:])
                     continue
                 kind, *values = json.loads(line[9:])
                 if kind == "progress":
-                    progress(*values)
+                    progress(values[0], redact(values[1]))
                 elif kind == "device" and private and on_device is not None:
                     on_device(*values)
                 elif kind == "error":
-                    failure = values[0]
+                    failure = redact(values[0])
                 elif kind == "setup" and private:
                     result = values[0]
                 elif kind == "done":
@@ -137,6 +137,6 @@ def _run(settings, cancel, progress, signal, secret="", on_device=None):
             if private:
                 raise RuntimeError("Model setup worker stopped. Repair dependencies or retry.")
             raise DependencyCheckError(
-                failure or f"Worker exited ({proc.returncode}). Check the LichtFeld log.", "\n".join(tail)
+                failure or f"Worker exited ({proc.returncode}). Check dependencies and GPU memory.", ""
             )
         return result

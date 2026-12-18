@@ -20,7 +20,7 @@ street test, LoopMap inference dropped from 53.11 seconds in FeedForward 1.0.0
 to 20.97 seconds in 1.1.0. See the
 [benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
-**Version 1.1.0**. See the [installation and model setup guide](SETUP.md)
+**Version 1.1.1**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting.
 
 ## From video to Gaussian splat
@@ -53,7 +53,16 @@ to train from the reconstructed cameras and images.
 | [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street) | 120 | 30 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.zip) |
 | [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#park) | 240 | 1 minute 54 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.zip) |
 
-Meta's [model licences](#license) restrict these examples to noncommercial research.
+Original footage and frames © 2026 Joshua Trapani (Draftmode25). No new
+footage license or redistribution permission is offered. Office library uses
+Meta VGGT-Omega. City street and Public park use Meta LoopMap. The FAIR
+terms limit research materials and their results to noncommercial research.
+Treat the derived scenes and demos accordingly. Read the notices for
+[Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Office-Library/MODEL_USAGE_NOTICE.txt),
+[City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/City-Street/MODEL_USAGE_NOTICE.txt)
+and [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Public-Park/MODEL_USAGE_NOTICE.txt)
+before downloading any ZIP, PLY or LichtFeld project. Keep the matching notice
+with each asset. Original release files may lack embedded notices.
 
 ## Choose a model
 
@@ -128,7 +137,8 @@ choose the preset first, then select **Custom** under **Maximum processed frames
 
 2. Load **Feed Forward**, select a backend in **Reconstruct**, then choose
    a video or image folder and output parent. Start with **Balanced**.
-3. For either LingBot model, **Extract, Reconstruct & Load** installs missing
+3. Acknowledge LingBot 2 restrictions in **Setup** before first use.
+   For either LingBot model, **Extract, Reconstruct & Load** installs missing
    packages and fetches the public checkpoint automatically. For LoopMap or
    VGGT-Omega, complete **Setup** below first.
 4. Inspect the imported COLMAP scene before starting training.
@@ -179,51 +189,40 @@ See the [license](LICENSE) for the warranty and liability terms.
 
 ## License
 
-FeedForward for LichtFeld Studio is a free, source-available plugin intended for personal, educational, research and other non-commercial purposes.
+Copyright © 2026 Joshua Trapani (Draftmode25). Original FeedForward code is
+[GPL-3.0-or-later](LICENSE). You may use it commercially and redistribute
+or modify it under the GPL. Earlier versions retain their respective terms.
+See [COPYRIGHT](COPYRIGHT). This independent project is not officially
+affiliated with LichtFeld Studio, Meta, Robbyant or other upstream developers.
 
-The original plugin and integration code are licensed under the **PolyForm Noncommercial License 1.0.0**. See the [LICENSE](LICENSE) file for the complete terms.
+The plugin ZIP excludes the host, model implementations, weights and runtime
+libraries. The host is installed independently. Setup obtains the selected backend and its dependencies separately. Their terms do not
+change your GPL rights. The GPL grants no additional model or footage rights.
 
-### Third-party models and dependencies
+* LingBot-Map 1.0 uses Apache-2.0 for the pinned project and balanced weights,
+  subject to component terms. Check your inputs and other rights separately.
+* LingBot-Map 2.0 uses CC BY-NC 4.0 for Robbyant's original material.
+  The encoder includes FAIR and DINOv3 components. Use it for noncommercial
+  research and treat downstream results conservatively. CC does not
+  automatically license a reconstruction.
+* Meta VGGT-Omega and LoopMap restrict use of the materials **and their
+  outputs and results** to noncommercial research. Follow the FAIR Acceptable
+  Use Policy and acknowledge the research materials in relevant publications.
 
-This plugin acts as an independent integration layer for third-party reconstruction frameworks, including LingBot-Map, LingBot-Map 2.0, VGGT-Omega and LoopMap.
+Review [third-party terms](THIRD_PARTY_NOTICES.md) and **Setup > Licenses
+and notices** before choosing a model. A local acknowledgement cannot
+authorize use or replace individual upstream approval. Obtain separate
+permissions for uses outside the applicable grants.
 
-Third-party source code and pretrained model weights are not bundled with or redistributed as part of this repository. They are obtained directly from their respective official sources during installation or backend setup.
+## Privacy and accuracy
 
-Each external model and dependency remains subject to its respective license, terms of use and access requirements. Users are responsible for complying with all applicable third-party licensing conditions.
+Read [PRIVACY.md](PRIVACY.md) before signing in or sharing datasets.
+New datasets include model-specific information in `MODEL_USAGE_NOTICE.txt`
+and `feedforward.json`. Carry it forward when exporting. FeedForward claims
+no ownership of your inputs or outputs.
 
-The license of this plugin does not grant additional rights to any third-party software or model weights.
-
-For further information and attribution, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-This project is independently developed and is not officially affiliated with the developers of LichtFeld Studio or the integrated reconstruction models.
-
-### Model restrictions and previous versions
-
-Earlier versions distributed under GPL-3.0 remain available under their original terms.
-LichtFeld Studio is a separately distributed host. This repository grants no
-permission to redistribute a combined application under PolyForm.
-
-Robbyant lists LingBot-Map 1.0 under Apache-2.0. Meta's VGGT-Omega and
-LoopMap materials and results are restricted to noncommercial research under
-their respective FAIR licenses, including acceptable use and attribution
-requirements. Review each official model card before using it.
-
-The Robbyant Team licenses its original LingBot-Map 2.0 code and Base Streaming
-weights under [CC BY-NC 4.0](LICENSES/CC-BY-NC-4.0.txt). Components incorporated
-upstream retain their respective terms, including the DINOv3 License, Meta's
-FAIR Noncommercial Research License v1, and Apache-2.0 where applicable.
-
-The upstream noncommercial licenses do not grant commercial-use rights. Users
-are responsible for complying with the applicable third-party terms and
-obtaining separate permission from the relevant rightsholders before commercial
-use. The plugin downloads the upstream package and default weights separately.
-Those files are not included in this repository or its source archives.
-
-Thanks to [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) (GPL-3.0)
-and [VapourSynth](https://github.com/vapoursynth/vapoursynth) (LGPL-2.1).
-LichtFeld is the required host. VapourSynth is an optional external tool for
-preparing input video.
-
-In LichtFeld, open **Setup**, then **Licenses and notices**, to read the upstream
-license and notices. See [Third-Party Notices](THIRD_PARTY_NOTICES.md) for source
-and license links.
+Experimental reconstruction can produce incorrect poses, relative rather
+than metric scale, distorted geometry and artifacts. Software can fail and
+data can be lost. Back up projects. Do not rely on the results for safety
+or precision without independent validation. Model prohibitions apply even
+after validation. See GPL sections 15 to 17 and applicable law.

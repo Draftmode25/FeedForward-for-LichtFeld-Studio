@@ -42,8 +42,12 @@ responses, signed download URLs and credentials.
 
 Specify required files, sizes and SHA-256 values from official revisions
 in the registry. Update license metadata when terms change. The local
-receipt includes both revisions and the displayed terms. There is no
-local substitute for a Hub access check. Run the account tests with mock
+receipt includes both revisions, model identity, displayed terms and hashes
+of applicable LICENSES files. Review upstream agreements before each release.
+Update licensing.py, registry entries, bundled texts, the ZIP allowlist,
+notices and VERSION together. Remote changes cannot be detected offline.
+Check SPDX ownership before accepting code. Keep model trees, environments
+and downloaded binaries out of the source archive. There is no local substitute for a Hub access check. Run the account tests with mock
 credentials only. For an approved real account, check sign-in, approval,
 download, cancellation, offline reopening and LoopMap Balanced with CPU
 offload on the same test clip before reporting end-to-end support.

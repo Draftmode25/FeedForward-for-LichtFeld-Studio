@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Shared pinhole export. All transforms act on integer pixel centers until COLMAP."""
 
 from __future__ import annotations

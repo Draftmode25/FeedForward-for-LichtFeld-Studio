@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Offline tests for the LoopMap adapter and the isolated environment upgrade."""
 
 import os
@@ -71,6 +74,7 @@ class LoopMapTests(TestCase):
                 raise RuntimeError("no compatible wheel")
 
         with (
+            patch("feedforward.licensing.require_ack"),
             patch.object(installer, "hardware_report", return_value=dict(name="test", message="", supported=True)),
             patch.object(installer, "interpreter", return_value=Path(__file__)),
             patch.object(installer, "_run", side_effect=run) as runner,

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """LichtFeld Studio integration for FeedForward."""
 
 from __future__ import annotations

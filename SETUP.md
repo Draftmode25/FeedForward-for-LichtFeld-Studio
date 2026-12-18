@@ -1,5 +1,12 @@
 # FeedForward installation and user guide
 
+Original FeedForward code © 2026 Joshua Trapani (Draftmode25),
+[GPL-3.0-or-later](LICENSE). Review [model and runtime terms](THIRD_PARTY_NOTICES.md)
+and [privacy](PRIVACY.md) before installation. Keep backups. This experimental
+tool can fail, lose data or produce artifacts, incorrect poses and geometry
+at relative scale. Independently validate any precision or safety application
+and check prohibitions before use.
+
 Install the plugin once. Then install only the models you want to use.
 Use [the Marketplace](#install-from-lichtfeld-studio) or [a plugin ZIP](#install-from-a-zip).
 
@@ -84,9 +91,13 @@ the current run when enough reliable observations exist.
 1. Under **Setup**, choose **Method** and **Model**. Read the restrictions
    and choose **Open Model License**. For Meta models, the FAIR terms cover
    the model and outputs and restrict use to noncommercial research.
-2. For a gated model, check **I understand the restrictions** if applicable.
+2. For LingBot-Map 2.0, LoopMap or VGGT-Omega, check **I understand the restrictions** if applicable.
    This local reminder is tied to the model, pinned revisions and license
    details. It neither accepts official terms nor sends an access request.
+   LingBot 2 is public but has CC BY-NC, FAIR encoder and DINOv3 terms.
+   Acknowledgement is per backend and revision on this OS account, including manual,
+   cached and offline use. After a terms update, return here to review again.
+   Read the [FAIR license and policy](LICENSES/FAIR-Noncommercial-Research-License-v1.txt).
 3. Click **Install Dependencies** if shown. Leave LichtFeld open during the
    download and import checks. You can cancel and retry. **Repair Dependencies**
    means the packages have already been detected. A separate checkpoint check
@@ -96,7 +107,7 @@ the current run when enough reliable observations exist.
 
 ### Public LingBot models
 
-No Hugging Face login is needed. Select **Download Model** to prepare the
+Acknowledge LingBot 2 first. No Hugging Face login is needed for these public files. Select **Download Model** to prepare the
 computer for offline work or start **Extract, Reconstruct & Load** in
 **Reconstruct** to install missing packages and weights on first use.
 LingBot 1 uses the balanced streaming weights. LingBot 2 uses the public
@@ -334,3 +345,13 @@ tracks. Inspect the same viewpoints for wall separation, holes, drift and
 floaters. Inference time includes model loading and any compilation. Warm
 the caches before measuring speed. Review source basenames in the JSON
 before sharing.
+
+## Sharing and exports
+
+Read MODEL_USAGE_NOTICE.txt and the model_usage object in feedforward.json
+before using a reconstruction. The legacy LingBot 2 PyTorch file is verified
+against the SHA-256 in the pinned config. Verify provenance independently. Existing datasets reused in place
+are not rewritten. Use a fresh reconstruction for new notices. Keep a copy
+of the notice alongside subsequent PLY, project and render exports. Host
+exports do not automatically embed it. Clear input, privacy and model rights
+before sharing. A notice alone grants no permission.

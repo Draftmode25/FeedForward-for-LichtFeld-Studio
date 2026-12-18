@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Background installation of the plugin's isolated Windows dependencies."""
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from pathlib import Path
 from typing import Callable
 
 from .backends import MODELS
+from .privacy import redact
 
 
 GIB = 1024**3
@@ -287,7 +291,7 @@ def _run(
         if item is None:
             finished_reading = True
         elif item:
-            latest = item[-240:]
+            latest = redact(item)[-240:]
             progress(fraction, f"{stage}: {latest}")
     reader.join(timeout=1)
     if cancel.is_set():
@@ -300,7 +304,10 @@ def _run(
 
 def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_python=None):
     """Install the selected backend only. uv reuses its local wheel cache."""
+    from .licensing import require_ack
+
     spec = MODELS[key]
+    require_ack(spec)
     report = hardware_report()
     progress(0.01, f"Checking {report['name']}. {report['message']}")
     if report["supported"] is False:

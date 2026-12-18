@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Hub account and pinned-file operations. Imported only by an isolated worker.
 
 Only allowlisted status information crosses the worker boundary. In particular,
@@ -27,6 +30,7 @@ from huggingface_hub.utils._oauth_device import poll_device_token
 from huggingface_hub._login import _save_oauth_token, login, _logout_from_token, get_stored_tokens
 
 from .backends import MODELS
+from .licensing import acknowledged
 
 HUB = "https://huggingface.co"
 SCOPES = "openid profile gated-repos"
@@ -128,6 +132,9 @@ def session(action, secret, cancel, on_device):
         disconnected.touch()
         for name in list(get_stored_tokens()):
             _logout_from_token(name)  # Hub logout() would also clear Git credentials.
+        # Clean up orphaned plugin credentials after interrupted Hub writes.
+        for name in ("token", "stored_tokens"):
+            (STORE / name).unlink(missing_ok=True)
         if action == "existing":
             disconnected.unlink(missing_ok=True)
         return external
@@ -314,6 +321,8 @@ def execute(settings, secret, cancel, progress, *, on_device=None):
     result = {"user": "", "access": False, "ready": False}
     try:
         check_cancel(cancel)
+        if action != "logout" and not acknowledged(spec):
+            raise Issue("acknowledgement", f"Review {spec.name} restrictions in Setup first.")
         if constants.ENDPOINT != HUB:
             raise Issue("failed", "Setup requires the official Hugging Face endpoint.")
         if action == "logout":

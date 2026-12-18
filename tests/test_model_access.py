@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """No account, network or weights needed. Exercise real Hub storage only in a sandbox."""
 
 import hashlib
@@ -35,11 +38,16 @@ class AccessTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
         self.cancel = Event()
         self.progress = Mock()
         self.device = Mock()
         self.files = {"weights": b"small weights", "config": b"settings"}
         self.spec = replace(m.MODELS["loopmap"], files=tuple(artifact(k, v) for k, v in self.files.items()))
+        from feedforward.licensing import receipt
+        path = receipt(self.spec)
+        path.parent.mkdir(parents=True)
+        path.touch()
         self.enterContext(patch.dict(m.MODELS, {"loopmap": self.spec}))
         self.enterContext(patch.dict(os.environ))
         for key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HF_OIDC_RESOURCE"):
@@ -109,6 +117,17 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.run_action("logout")["state"], "signed_out")
         self.assertFalse(m.get_token())
         self.assertTrue((m.STORE / "signed-out").is_file())
+
+    def test_logout_without_receipt_removes_only_plugin_credentials(self):
+        from feedforward.licensing import receipt
+        receipt(self.spec).unlink()
+        m.STORE.mkdir()
+        (m.STORE / "token").write_text(self.secret)
+        external = self.root / "global-token"
+        external.write_text(self.secret)
+        self.assertEqual(self.run_action("logout")["state"], "signed_out")
+        self.assertFalse((m.STORE / "token").exists())
+        self.assertEqual(external.read_text(), self.secret)
 
     def test_browser_scopes_and_device(self):
         client = Mock()

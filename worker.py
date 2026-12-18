@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Isolated entry point for a single job. No LichtFeld imports or scene access."""
 
 import contextlib
@@ -5,7 +8,6 @@ import json
 from pathlib import Path
 import sys
 import threading
-import traceback
 import types
 
 
@@ -78,8 +80,8 @@ def main():
     except Exception as exc:
         if "setup_action" in settings:
             sys.exit(1)
-        traceback.print_exc()
-        send("error", str(exc) or type(exc).__name__)
+        from feedforward.privacy import redact
+        send("error", redact(str(exc)) or type(exc).__name__)
         sys.exit(1)
 
 

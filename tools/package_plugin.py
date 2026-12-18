@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Build an allowlisted local plugin ZIP. Never walk the environment or datasets."""
 
 from pathlib import Path
@@ -6,7 +9,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 FILES = """
 __init__.py colmap.py extraction.py installer.py native_runtime.py pipeline.py
-model_access.py refinement.py runtime.py worker.py pyproject.toml LICENSE LICENSES/CC-BY-NC-4.0.txt
+licensing.py privacy.py model_access.py refinement.py runtime.py worker.py pyproject.toml LICENSE LICENSES/CC-BY-NC-4.0.txt
+COPYRIGHT PRIVACY.md LICENSES/Apache-2.0.txt LICENSES/DINOv3-License.txt
+LICENSES/FAIR-Noncommercial-Research-License-v1.txt
 THIRD_PARTY_NOTICES.md README.md SETUP.md CHANGELOG.md docs/DEVELOPMENT.md
 docs/assets/open-plugin-marketplace.png docs/assets/install-from-github.png
 panels/__init__.py panels/main_panel.py backends/__init__.py backends/geometry.py
@@ -15,8 +20,8 @@ tools/compare.py
 """.split()
 
 
-def build():
-    folder = ROOT / "dist"
+def build(folder=None):
+    folder = folder or ROOT / "dist"
     folder.mkdir(exist_ok=True)
     output = folder / "FeedForward.zip"
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:

@@ -1,8 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Panel for creating or opening a FeedForward dataset."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 from math import ceil
 import re
@@ -15,6 +17,8 @@ from typing import Any
 
 import lichtfeld as lf
 
+from .. import licensing
+from ..privacy import redact
 from ..backends import LOOPMAP_ACCELERATION, MODELS, QUALITY, Progress, estimate_gib, validate
 from ..extraction import probe_video, sample_rate
 from ..installer import (
@@ -85,7 +89,7 @@ def _dataset_root(path: Path) -> Path:
 
 
 def _short_message(message: str) -> str:
-    line = " ".join(message.split())
+    line = " ".join(redact(message).split())
     return line if len(line) <= 180 else line[:177] + "..."
 
 
@@ -94,7 +98,7 @@ def _error_message(exc: Exception) -> str:
         return _short_message(exc.summary)
     message = str(exc).strip() or type(exc).__name__
     if "Ninja build failed" in message:
-        return "FlashInfer could not build a CUDA kernel. See the LichtFeld log for the compiler error."
+        return "FlashInfer could not build a CUDA kernel. Check your CUDA compiler and Visual Studio tools."
     if "out of memory" in message.lower():
         return "CUDA ran out of memory. Close other GPU apps or use fewer frames and lower resolution where available."
     return _short_message(message)
@@ -218,7 +222,7 @@ class FeedForwardPanel(lf.ui.Panel):
         self._dependencies_cache = None
         self._setup_reports = {}
         self._acknowledged = {
-            key for key, spec in MODELS.items() if spec.gated and self._receipt(spec).is_file()
+            key for key, spec in MODELS.items() if licensing.restricted(spec) and self._receipt(spec).is_file()
         }
         self._hardware: dict[str, object] | None = None
         self._hardware_thread: threading.Thread | None = None
@@ -333,9 +337,9 @@ class FeedForwardPanel(lf.ui.Panel):
     def _start_reconstruction(self) -> None:
         if self._busy():
             return
-        if MODELS[self.key].gated and (
-            self.key not in self._acknowledged
-            or not self._setup_reports.get(self._selection(), {}).get("ready")
+        spec = MODELS[self.key]
+        if not licensing.acknowledged(spec) or (
+            spec.gated and not self._setup_reports.get(self._selection(), {}).get("ready")
         ):
             self._select_tab("Setup")
             self._status_changed("Complete model setup first. Your reconstruction settings are preserved.")
@@ -532,11 +536,11 @@ class FeedForwardPanel(lf.ui.Panel):
                     if part
                 )
             )
-            lf.log.info(f"FeedForward requested dataset import: {dataset}")
+            lf.log.info("FeedForward requested dataset import")
         except Exception as exc:
             self._clear_import_viewport()
             self._status_changed(f"Could not open dataset. {_error_message(exc)}", failed=True)
-            lf.log.error(f"FeedForward could not open dataset {path}: {exc}")
+            lf.log.error(redact(f"FeedForward could not open dataset: {exc}"))
 
     def _watch_import_viewport(self, dataset: Path) -> None:
         self._clear_import_viewport()
@@ -969,7 +973,9 @@ class FeedForwardPanel(lf.ui.Panel):
                             f"Only {free:.1f} GiB free at last check. Consider Fast or fewer frames."
                         )
                 with ui.column():
-                    if spec.gated and not self._setup_reports.get(self._selection(), {}).get("ready"):
+                    if (licensing.restricted(spec) and spec.key not in self._acknowledged) or (
+                        spec.gated and not self._setup_reports.get(self._selection(), {}).get("ready")
+                    ):
                         if self._button(ui, "Set up " + spec.name, full_width=True):
                             self._select_tab("Setup")
             finally:
@@ -1090,20 +1096,7 @@ class FeedForwardPanel(lf.ui.Panel):
             ui, "LichtFeld uses saved normal maps or generates missing maps when you start training."
         )
 
-    @staticmethod
-    def _receipt(spec):
-        # This only records that the restrictions were shown and understood.
-        # Upstream acceptance and access are always handled by Hugging Face.
-        terms = (
-            spec.hub,
-            spec.revision,
-            spec.weights_revision,
-            spec.license,
-            spec.license_url,
-            spec.restriction,
-        )
-        version = hashlib.sha256(json.dumps(terms).encode()).hexdigest()
-        return Path.home() / ".lichtfeld/feedforward/acknowledgments" / (spec.key + "-" + version)
+    _receipt = staticmethod(licensing.receipt)
 
     def _selection(self):
         return (self.key, self.local_checkpoint.strip(), self.local_config.strip(), self.offline)
@@ -1113,6 +1106,9 @@ class FeedForwardPanel(lf.ui.Panel):
             return
         selection = self._selection()
         key, checkpoint, config, offline = selection
+        if action != "logout" and not licensing.acknowledged(MODELS[key]):
+            self._status_changed("Review the model restrictions in Setup first.", failed=True)
+            return
         settings = dict(
             backend=key, checkpoint=checkpoint, config=config, offline=offline, setup_action=action
         )
@@ -1219,11 +1215,17 @@ class FeedForwardPanel(lf.ui.Panel):
     def _draw_access(self, ui, spec):
 
         ui.heading("Model access")
-        ui.text_wrapped(f"{spec.license}. {spec.restriction}")
+        ui.text_wrapped(f"{spec.name} | {spec.license}. {spec.restriction}")
+        if licensing.restricted(spec):
+            ui.text_wrapped(licensing.ATTRIBUTION[spec.key])
+            if spec.key == "lingbot2" and self._setup_button(ui, "Encoder terms and notices"):
+                lf.ui.open_url(LINGBOT_NOTICES_URL)
         if self._setup_button(ui, "Open Model License"):
-            lf.ui.open_url(spec.license_url)
-        if spec.gated:
-            ui.text_wrapped("This local reminder does not accept terms or request access for you.")
+            lf.ui.open_url(licensing.source_license(spec))
+        if self._setup_button(ui, "Review official model page"):
+            lf.ui.open_url(spec.card)
+        if licensing.restricted(spec):
+            ui.text_wrapped("This local acknowledgement neither accepts upstream terms nor grants access.")
             changed, accepted = ui.checkbox("I understand the restrictions", spec.key in self._acknowledged)
             if changed and not self._busy():
                 receipt = self._receipt(spec)
@@ -1240,8 +1242,6 @@ class FeedForwardPanel(lf.ui.Panel):
                         "Could not save license reminder. Check folder permissions.", failed=True
                     )
             if spec.key not in self._acknowledged:
-                if self._setup_button(ui, "Review official model page"):
-                    lf.ui.open_url(spec.card)
                 return False
         return True
 
@@ -1332,6 +1332,9 @@ class FeedForwardPanel(lf.ui.Panel):
                     )
                     if acknowledged:
                         self._install_button(ui, missing, hardware)
+            if not missing and spec.gated and not acknowledged:
+                if self._setup_button(ui, "Sign Out of FeedForward"):
+                    self._setup_action("logout")
             if not missing and acknowledged:
                 with ui.column():
                     self._draw_checkpoint(ui, spec)
@@ -1347,6 +1350,7 @@ class FeedForwardPanel(lf.ui.Panel):
             with ui.column():
                 ui.spacing()
                 self._draw_setup_buttons(ui)
+                ui.text_wrapped("FeedForward code: GPL-3.0-or-later. " + licensing.WARNING)
                 if not missing and acknowledged:
                     self._install_button(ui, missing, hardware)
         finally:
@@ -1409,8 +1413,7 @@ class FeedForwardPanel(lf.ui.Panel):
 
     def _show_license(self) -> None:
         spec = MODELS[self.key]
-        license_file = "LICENSE" if spec.gated else "LICENSE.txt"
-        source_license = f"https://github.com/{spec.repo}/blob/{spec.revision}/{license_file}"
+        source_license = licensing.source_license(spec)
         show_dialog = getattr(lf.ui, "form_dialog", None)
         open_url = getattr(lf.ui, "open_url", None)
         if not show_dialog:
@@ -1420,7 +1423,9 @@ class FeedForwardPanel(lf.ui.Panel):
 
         root = Path(__file__).resolve().parents[1]
         try:
-            legal_code = (root / "LICENSES" / "CC-BY-NC-4.0.txt").read_text(encoding="utf-8")
+            legal_code = (root / "LICENSE").read_text(encoding="utf8")
+            for name in licensing.DOCUMENTS[spec.key]:
+                legal_code += "\n\n" + (root / "LICENSES" / name).read_text(encoding="utf8")
             notices = (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         except OSError as exc:
             lf.log.warn(f"FeedForward could not read the bundled license text: {exc}")
@@ -1442,8 +1447,9 @@ class FeedForwardPanel(lf.ui.Panel):
 
         body = (
             '<div style="height: 320dp; overflow-y: auto; padding-right: 12dp;">'
+            + paragraphs(licensing.SCOPE + " " + licensing.WARNING)
             + paragraphs(notices)
-            + '<p style="font-weight: bold; margin-bottom: 9dp;">LingBot 2.0 only: CC BY-NC 4.0 legal text</p>'
+            + '<p style="font-weight: bold; margin-bottom: 9dp;">GPL-3.0-or-later and selected model terms</p>'
             + paragraphs(legal_code)
             + "</div>"
         )
@@ -1468,7 +1474,7 @@ class FeedForwardPanel(lf.ui.Panel):
             finished = self._finished_dataset
             self._finished_dataset = None
         if error:
-            lf.log.error(error)
+            lf.log.error(redact(error))
         if finished:
             dataset, use_depth, use_normals = finished
             self._open_dataset(dataset, use_depth=use_depth, use_normals=use_normals)

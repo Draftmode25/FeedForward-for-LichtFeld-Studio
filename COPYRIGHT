@@ -1,0 +1,19 @@
+FeedForward for LichtFeld Studio
+Copyright © 2026 Joshua Trapani (Draftmode25)
+SPDX-License-Identifier: GPL-3.0-or-later
+
+The original FeedForward software is free software. You may redistribute
+and modify it under the GNU General Public License as published by the
+Free Software Foundation, version 3 or (at your option) any later version.
+It comes without warranty to the extent permitted by law. See LICENSE,
+including sections 15 through 17. Source and contact via
+https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio
+
+This grant covers original plugin code, including its tests and tools.
+It does not relicense third-party materials, interface screenshots, marks,
+footage, examples or generated results. Earlier distributions retain their
+original grants. See THIRD_PARTY_NOTICES.md for separate terms.
+
+Developed with substantial assistance from OpenAI Codex. This independent
+project is not officially affiliated with LichtFeld Studio, Meta, Robbyant
+or any other upstream developer.

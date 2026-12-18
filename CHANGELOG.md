@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.1 (prepared for review)
+
+- License original FeedForward code under GPL-3.0-or-later going forward.
+  Earlier PolyForm and GPL distributions retain their own grants.
+- Add copyright, privacy, experimental-use guidance, pinned model notices
+  and the complete FAIR agreement and Acceptable Use Policy.
+- Require local review for LingBot-Map 2.0 and refresh restricted model
+  receipts, including manual, cached and offline paths. Hub gates remain separate.
+- Write model usage notices and JSON metadata for new reconstructions.
+  Restrict logged diagnostics and published settings.
+- Package legal documents via the explicit allowlist. No changes to inference,
+  performance presets, model pins or training settings.
+
 ## 1.1.0 (2026-12-16)
 
 ### LoopMap acceleration

@@ -1,6 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Run via python -m unittest discover -s tests from a backend environment."""
 
 import importlib.util
+import json
 import tempfile
 import threading
 import unittest
@@ -43,6 +47,11 @@ class PipelineTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
+        from feedforward.licensing import receipt
+        path = receipt(MODELS["lingbot2"])
+        path.parent.mkdir(parents=True)
+        path.touch()
         self.source = self.root / "input"
         self.source.mkdir()
         self.frames = []
@@ -259,3 +268,38 @@ class PipelineTests(unittest.TestCase):
                 cancel=self.cancel,
                 progress=quiet,
             )
+
+    def test_every_export_includes_correct_terms_without_authentication_data(self):
+        from feedforward.licensing import receipt, VERSION
+        secret = "hf_" + "X" * 20
+        self.frames[0].rename(self.source / (secret + ".jpg"))
+        for spec in MODELS.values():
+            with self.subTest(model=spec.key):
+                receipt(spec).touch()
+                settings = dict(self.settings, **spec.options(), token=secret, password=secret,
+                                unknown={"access_token": secret})
+                def fake(frames, settings, cancel, progress, metrics):
+                    return Result(self.views(frames), {})
+                with patch("feedforward.pipeline.infer", side_effect=fake):
+                    output = run_pipeline(settings, self.cancel, quiet)
+                raw = (output / "feedforward.json").read_text(encoding="utf8")
+                notice = (output / "MODEL_USAGE_NOTICE.txt").read_text(encoding="utf8")
+                data = json.loads(raw)["model_usage"]
+                self.assertNotIn(secret, raw + notice)
+                self.assertEqual(data["feedforward_version"], VERSION)
+                for value in (spec.key, spec.name, spec.revision, spec.weights_revision, spec.license,
+                              data["license_url"], data["attribution"], data["restrictions"]):
+                    self.assertIn(value, notice)
+                self.assertIn("GPL-3.0-or-later", notice)
+                self.assertEqual("FAIR" in notice, spec.key != "lingbot1")
+                self.assertIn("Robbyant" if spec.key.startswith("lingbot") else "Meta", notice)
+
+    def test_receipt_required_before_replay(self):
+        from feedforward.licensing import receipt
+        with patch("feedforward.pipeline.infer", return_value=Result(self.views(), {})):
+            with patch("feedforward.pipeline.destination", return_value=self.root) as target:
+                self.assertEqual(run_pipeline(self.settings, self.cancel, quiet), self.root)
+                receipt(MODELS["lingbot2"]).unlink()
+                with self.assertRaises(PermissionError):
+                    run_pipeline(self.settings, self.cancel, quiet)
+                target.assert_called_once()

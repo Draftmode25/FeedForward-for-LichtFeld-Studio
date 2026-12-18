@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Lightweight registry. The host must never import any inference package."""
 
 from __future__ import annotations
@@ -116,7 +119,7 @@ class Spec:
 
 
 FAIR = "FAIR Noncommercial Research License v1"
-RESEARCH = "Noncommercial research only, including outputs. Individual approval on Hugging Face is required for downloads."
+RESEARCH = "Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads."
 MODELS = {
     s.key: s
     for s in (
@@ -165,7 +168,7 @@ MODELS = {
                 ),
             ),
             "https://creativecommons.org/licenses/by-nc/4.0/legalcode",
-            "Noncommercial use only. Attribution and component terms apply.",
+            "Noncommercial use only. Credit Robbyant when sharing licensed material. FAIR encoder terms restrict its use and results to noncommercial research. Follow the FAIR Acceptable Use Policy and DINOv3 terms.",
             "lingbot_map2",
             "CC BY-NC 4.0",
             8,

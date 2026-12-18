@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Model-independent orchestration. Heavy modules are imported by the worker only."""
 
 from __future__ import annotations
@@ -11,6 +14,8 @@ import tempfile
 from time import monotonic
 
 from .backends import Backend, MODELS, Progress, estimate_gib, validate
+from .privacy import redact
+from .licensing import notice, require_ack, usage
 from .extraction import extract_frames, IMAGE_EXTENSIONS
 
 
@@ -38,6 +43,12 @@ def signature(s):
         1,
     ]
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+PUBLIC_SETTINGS = frozenset("""
+backend input_is_images max_frames fresh adaptive stride support voxel outliers tolerance refine
+offline fps blur_filter blur_threshold point_budget conf_threshold geometry_preset write_depth_maps auto_level
+""".split())
 
 
 SPARSE_FILES = ("cameras.txt", "images.txt", "points3D.txt")
@@ -161,6 +172,7 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
     start = monotonic()
     validate(settings)
     spec = MODELS[settings["backend"]]
+    require_ack(spec)
     source = Path(settings["input_path"]).expanduser()
     parent = Path(settings["output_dir"]).expanduser().resolve()
     parent.mkdir(parents=True, exist_ok=True)
@@ -192,17 +204,18 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
         )
         if cancel.is_set():
             raise InterruptedError()
+        public_keys = PUBLIC_SETTINGS.union(spec.profiles)
         settings_public = {
-            k: v
+            k: redact(v) if isinstance(v, str) else v
             for k, v in settings.items()
-            if k not in ("input_path", "output_dir", "checkpoint", "config", "mask_dir")
+            if k in public_keys and type(v) in (int, float, bool, str)
         }
         metrics = dict(
             signature=fingerprint,
             settings=settings_public,
             backend=spec.key,
             revision=spec.revision,
-            weights_revision="local" if settings.get("checkpoint") else spec.weights_revision,
+            weights_revision=spec.weights_revision,
             masked=bool(settings.get("mask_dir")),
             image_count=len(frames),
             refinement=None,
@@ -225,7 +238,7 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
         metrics["frames"] = [
             dict(
                 image=v.path.name,
-                source=v.source_id,
+                source=redact(v.source_id),
                 size=v.size,
                 sha256=digest(v.path),
                 source_to_depth=v.transform.tolist(),
@@ -233,6 +246,8 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
             )
             for v in views
         ]
+        metrics["model_usage"] = usage(spec, settings.get("checkpoint"))
+        (stage / "MODEL_USAGE_NOTICE.txt").write_text(notice(metrics["model_usage"]), encoding="utf8")
         metrics["duration_seconds"] = monotonic() - start
         (stage / "feedforward.json").write_text(
             json.dumps(metrics, indent=2, allow_nan=False), encoding="utf8"

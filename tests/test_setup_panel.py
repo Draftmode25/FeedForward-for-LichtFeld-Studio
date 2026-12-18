@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Joshua Trapani (Draftmode25)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Panel choices and private device prompts without an active LichtFeld window."""
 
 import sys
@@ -160,3 +163,23 @@ class SetupPanelTests(unittest.TestCase):
         card.is_class_set.return_value = True
         self.assertFalse(self.panel._draw_device_prompt(self.ui, None))
         label.set_text.assert_called_with("")
+
+    def test_restricted_review_is_explicit_persistent_and_reversible(self):
+        with patch.object(Path, "home", return_value=self.preferences.parent):
+            panel = FeedForwardPanel()
+            self.ui.row.return_value.__enter__.return_value.button_styled.return_value = False
+            for spec in main_panel.MODELS.values():
+                self.ui.checkbox.return_value = (False, False)
+                if spec.key == "lingbot1":
+                    self.assertTrue(panel._draw_access(self.ui, spec))
+                    continue
+                self.assertFalse(panel._draw_access(self.ui, spec))
+                self.assertIn(spec.name, str(self.ui.text_wrapped.call_args_list))
+                self.ui.checkbox.return_value = (True, True)
+                self.assertTrue(panel._draw_access(self.ui, spec))
+                reopened = FeedForwardPanel()
+                self.assertIn(spec.key, reopened._acknowledged)
+                self.ui.checkbox.return_value = (True, False)
+                self.assertFalse(reopened._draw_access(self.ui, spec))
+                self.assertNotIn(spec.key, FeedForwardPanel()._acknowledged)
+            host.ui.open_url.assert_not_called()
