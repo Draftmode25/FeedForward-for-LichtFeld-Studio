@@ -21,7 +21,8 @@ to 20.97 seconds in 1.1.0. See the
 [benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
 **Version 1.2.0**. See the [installation and model setup guide](SETUP.md)
-for screenshots, access requests and troubleshooting.
+for screenshots, access requests and troubleshooting. [Check system requirements](#system-requirements)
+before downloading a model.
 
 ## From video to Gaussian splat
 
@@ -125,6 +126,28 @@ also selects Custom. Choosing a named preset restores its defaults and resets
 **Maximum processed frames** to **Automatic**. To set your own ceiling,
 choose the preset first, then select **Custom** under **Maximum processed frames**.
 
+## System requirements
+
+For the plugin, use **LichtFeld Studio 0.4.2 or newer** with plugin API 1.x.
+The [current Windows build](https://portal.lichtfeld.io/) lists an NVIDIA
+RTX 20 series or newer (compute capability 7.5+) and driver 570 or newer.
+The model you choose can raise that minimum.
+
+| Reconstruction model | What you need inside LichtFeld |
+| --- | --- |
+| LoopMap | A working LichtFeld installation. LoopMap can use CUDA or CPU and has no fixed VRAM minimum. |
+| LingBot-Map 1.0 and VGGT-Omega | NVIDIA GPU with native BF16 (compute capability 8.0+) and at least 8 GiB VRAM. |
+| LingBot-Map 2.0 | Same BF16 and 8 GiB requirements, plus CUDA Toolkit 12.8 and C++ build tools for FlashInfer. |
+
+**For a first project**, aim for 16 GiB VRAM and roughly 20 GiB free disk
+space for one backend, plus room for your footage and outputs. Initial setup
+needs internet access. Larger scenes can exceed these estimates.
+
+Without an NVIDIA GPU, the [standalone LoopMap worker](docs/DEVELOPMENT.md#standalone-loopmap-worker)
+can reconstruct on CPU or compatible AMD, Intel or Apple hardware. This
+does not run the editor or train splats. See the [hardware guide](SETUP.md#hardware-and-storage)
+for platform limits, experimental devices and setup details.
+
 ## Quick install
 
 1. In LichtFeld Studio 0.4.2 or newer, open **Plugin Marketplace** from the
@@ -159,15 +182,6 @@ reminder only records your understanding. After approval choose **Check
 Access**, **Download Model**, then **Choose input for LoopMap** or
 **Go to Reconstruct** for VGGT-Omega. No terminal or
 manual file transfer is required. See [account, token and offline options](SETUP.md#model-access).
-
-**Hardware:** LichtFeld Studio itself still requires a supported NVIDIA system.
-LoopMap now [selects its inference device automatically](SETUP.md#loopmap-devices).
-The reconstruction worker can also run separately on compatible ROCm,
-Intel XPU, Apple Silicon or CPU systems. This does not port the editor
-or splat trainer. The other three backends still require NVIDIA CUDA with
-native BF16 and at least 8 GiB nominal VRAM. 16 GiB is recommended.
-Budget about 20 GiB free for a first setup plus dataset space. LingBot 2
-also needs the CUDA toolkit and a compatible MSVC x64 build environment.
 
 ## Documentation
 

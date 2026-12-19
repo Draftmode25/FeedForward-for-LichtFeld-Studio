@@ -10,6 +10,7 @@ and check prohibitions before use.
 Install the plugin once. Then install only the models you want to use.
 Use [the Marketplace](#install-from-lichtfeld-studio) or [a plugin ZIP](#install-from-a-zip).
 
+- [Check hardware, storage and model requirements](#hardware-and-storage)
 - [Choose a reconstruction method](#choose-a-reconstruction-method)
 - [Install packages and model weights](#model-access)
 - [Find the sign-in code](#sign-in-with-a-browser)
@@ -196,20 +197,68 @@ the rights to use it under the applicable upstream terms.
 
 ## Hardware and storage
 
-For LingBot and VGGT-Omega use NVIDIA with native BF16. Their 8 GiB floor cannot
-guarantee a particular run will fit. Start with Balanced on 16 GiB or Fast
-if other applications use VRAM. Stop training first. Estimates are rough
-planning numbers. There is no automatic quality reduction.
+### Can I run the plugin?
 
-Allow approximately 12 GiB for an environment and 4.5 GiB per checkpoint
-plus frame, dataset and cache space. Workers use separate environments in
-`%USERPROFILE%\.lichtfeld\feedforward\envs`. The existing LingBot 2
-environment can be reused. The uv cache can reuse wheels. Checkpoints use
-the shared Hugging Face cache. Offloading also requires system memory.
+FeedForward requires LichtFeld Studio **0.4.2 or newer** with plugin API
+**1.x**. Windows is the tested platform. LichtFeld also supports Linux
+source builds. FeedForward has not been validated end to end on Linux.
 
-LingBot 2 uses FlashInfer. On Windows install CUDA Toolkit 12.8, Visual
-Studio 2022 Desktop development with C++ including MSVC x64 and a Windows
-SDK. The first frame may compile kernels. Only this backend uses that path.
+The [Windows download portal](https://portal.lichtfeld.io/) lists NVIDIA
+RTX 20 series or newer and driver 570 or newer. The [LichtFeld source project](https://github.com/MrNeRF/LichtFeld-Studio)
+also lists GTX 16 series at the same compute capability minimum (7.5).
+Check the requirements for your specific build. For splat training,
+[LichtFeld's FAQ](https://lichtfeld.io/) advises at least 8 GB of VRAM.
+Training is a separate step with its own memory needs.
+
+**No compatible NVIDIA GPU?** You can still reconstruct a COLMAP dataset
+using the [standalone LoopMap worker](docs/DEVELOPMENT.md#standalone-loopmap-worker)
+with Python 3.12 and uv. See [LoopMap devices](#loopmap-devices) for
+experimental platforms. Transfer the result to a supported machine for training.
+
+### Which model will run?
+
+These are FeedForward's checks for reconstruction. The frame count is the
+minimum number of usable views left after sampling and filtering.
+
+| Model | Compute and memory | Minimum views | Setup |
+| --- | --- | ---: | --- |
+| [LoopMap](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/docs/installation.md) | CUDA compute capability 7.0+ or [another supported device](#loopmap-devices). No fixed VRAM check. | 2 | Hugging Face approval for LoopMap only. |
+| [LingBot-Map 1.0](https://github.com/Robbyant/lingbot-map/tree/238d9d73725a60b38de36b305494a8464f73dbb6) | NVIDIA CUDA, native BF16, 8 GiB VRAM | 8 | Public weights. Uses PyTorch attention. |
+| [LingBot-Map 2.0](https://github.com/Robbyant/lingbot-map-v2/tree/6d38be3d17a5ed926d6e1f9edc2eb23e9e7d94cf) | NVIDIA CUDA, native BF16, 8 GiB VRAM | 8 | Public weights. Requires FlashInfer build tools below. |
+| [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6) | NVIDIA CUDA, native BF16, 8 GiB VRAM | 2 | Separate Hugging Face approval. |
+
+For the last three models, FeedForward checks the first visible CUDA device
+for compute capability **8.0 or newer** and **8 GiB nominal capacity**.
+An RTX 20 series card can run LoopMap but lacks native BF16, even with
+8 GiB or more. On a multi-GPU machine, memory on separate cards does not
+add up for these checks.
+
+### What do I need to install?
+
+The plugin uses LichtFeld's embedded Python and uv to install PyTorch 2.8.0
+and model dependencies in separate environments. The NVIDIA build targets
+CUDA 12.8. Allow internet access for initial package and model downloads
+and any required [Hugging Face authentication](#model-access).
+
+**LingBot-Map 2.0 only** uses FlashInfer and may compile kernels on the
+first frame. On Windows install CUDA Toolkit 12.8 and the Visual Studio 2022
+**Desktop development with C++** workload with MSVC x64 and a Windows SDK.
+
+### How much memory and disk space should I plan for?
+
+- **GPU memory.** Start with **Balanced** on a 16 GiB GPU. On smaller
+  cards, stop training, choose **Fast** and test a short clip. The 8 GiB
+  check cannot guarantee a run will fit. For example, [Meta's VGGT-Omega benchmark](https://github.com/facebookresearch/vggt-omega/blob/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6/README.md#runtime-and-gpu-memory)
+  measured 9.66 GB for 50 frames and 13.37 GB for 100 at 624 x 416 on an
+  A100. FeedForward presets use different resolutions and can give different results.
+- **System RAM.** FeedForward has no fixed RAM check. CPU inference and
+  offloading use system memory. Reduce the frame count if RAM runs low.
+- **Storage.** Budget about 20 GiB free for a first NVIDIA setup, including
+  roughly 12 GiB for the environment and 4.3 GiB for one checkpoint.
+  Leave extra room for package caches, extracted frames, datasets and splats.
+  Each backend has its own environment under
+  `%USERPROFILE%\.lichtfeld\feedforward\envs` on Windows. uv can reuse
+  cached wheels and Hugging Face stores checkpoints in its shared cache.
 
 ## Reconstruct
 
@@ -281,10 +330,9 @@ trained confidence map.
 
 ### LoopMap devices
 
-This applies only to LoopMap reconstruction. The [LichtFeld host](https://github.com/MrNeRF/LichtFeld-Studio#requirements)
-has its own NVIDIA requirements. On systems without a compatible host, use
-the [standalone worker](docs/DEVELOPMENT.md#standalone-loopmap-worker) and
-transfer the dataset with its notices to a supported training machine.
+These device options apply only to the reconstruction worker. The
+[editor and trainer requirements](#hardware-and-storage) still apply when
+using the plugin inside LichtFeld.
 
 Setup selects a PyTorch 2.8.0 wheel family from operating system and driver
 hints. The worker checks actual availability before inference. Auto prefers
