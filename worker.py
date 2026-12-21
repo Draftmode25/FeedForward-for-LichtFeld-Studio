@@ -37,6 +37,11 @@ def check(key, refine):
 
 def main():
     bootstrap()
+    if sys.argv[1:2] == ["probe"]:
+        from feedforward.extraction import probe_video
+
+        print(json.dumps(probe_video(Path(json.load(sys.stdin)))))
+        return
     if sys.argv[1:2] == ["check"]:
         check(sys.argv[2], sys.argv[3] == "refine")
         return

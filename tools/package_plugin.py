@@ -14,7 +14,7 @@ COPYRIGHT PRIVACY.md LICENSES/Apache-2.0.txt LICENSES/DINOv3-License.txt
 LICENSES/FAIR-Noncommercial-Research-License-v1.txt
 THIRD_PARTY_NOTICES.md README.md SETUP.md CHANGELOG.md docs/DEVELOPMENT.md
 docs/assets/open-plugin-marketplace.png docs/assets/install-from-github.png
-panels/__init__.py panels/main_panel.py backends/__init__.py backends/geometry.py
+panels/__init__.py panels/main_panel.py panels/frame_plan.py backends/__init__.py backends/geometry.py
 backends/lingbot1.py backends/lingbot2.py backends/omega.py backends/loopmap.py
 tools/compare.py
 """.split()

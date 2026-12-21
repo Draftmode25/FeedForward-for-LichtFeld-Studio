@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.2.1 (2026-12-21)
+
+### PyTorch installation
+
+Fix [issue #2](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/issues/2).
+Setup now gets ordinary dependencies such as `filelock` from PyPI and
+reserves the PyTorch index for device-specific wheels. This preserves
+uv's `exclude-newer` policy. If setup failed at **Installing PyTorch for cuda**,
+update FeedForward, restart LichtFeld and retry dependency installation
+or repair in **Setup**. Keep your existing uv settings.
+
+### Camera coverage and frame limits
+
+- Choose Low (3 FPS), Medium (10 FPS, default), Dense (20 FPS), Ultra
+  detailed (24 FPS) or Custom (0.1 to 60 FPS).
+- FeedForward matches the frame limit to the clip length and requested
+  rate, accounting for source FPS when available. It shows automatic
+  increases and uses a custom count beyond the largest preset without
+  changing model quality.
+- Lowering the limit manually keeps your edit. If it conflicts with the
+  selected FPS, choose whether to raise the limit or lower the rate before
+  starting. If the duration is unavailable, check the limit manually.
+- Added the [video installation guide](https://youtu.be/QxSgL5dQl9E).
+
+### GPU memory warnings
+
+Higher sampling rates can increase memory use significantly on long clips.
+The panel marks risky presets and disables reconstruction when estimated
+usage reaches 90% of available NVIDIA VRAM. It suggests a lower FPS when
+possible and rechecks memory before launching the worker. A one-run
+override is available for memory warnings, including unverifiable readings.
+Hardware requirements and frame mismatches still apply.
+
+Estimates cannot guarantee a run will fit. Save your work before overriding.
+Apple Silicon, AMD ROCm, Intel XPU and older NVIDIA SM70/75 paths remain
+experimental and untested on physical hardware here. They may fail or
+produce incorrect results. These alternatives apply to LoopMap reconstruction only.
+
 ## 1.2.0 (2026-12-18)
 
 ### Experimental hardware support

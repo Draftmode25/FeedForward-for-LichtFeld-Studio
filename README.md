@@ -20,7 +20,7 @@ street test, LoopMap inference dropped from 53.11 seconds in FeedForward 1.0.0
 to 20.97 seconds in 1.1.0. See the
 [benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
-**Version 1.2.0**. See the [installation and model setup guide](SETUP.md)
+**Version 1.2.1**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting. [Check system requirements](#system-requirements)
 before downloading a model.
 
@@ -67,7 +67,7 @@ with each asset. Original release files may lack embedded notices.
 
 ## Choose a model
 
-| Backend | Good starting use | Balanced frame ceiling | Access |
+| Backend | Good starting use | Balanced starting limit | Access |
 | --- | --- | ---: | --- |
 | [LingBot-Map 1.0](https://github.com/Robbyant/lingbot-map) | Legacy streaming with PyTorch SDPA | 320 | Public, Apache-2.0 |
 | [LingBot-Map 2.0](https://github.com/Robbyant/lingbot-map-v2) | Fast causal streaming and longer walks. No GCR or global loop correction | 1,200 | Public, CC BY-NC 4.0 plus component terms |
@@ -88,9 +88,16 @@ active model is installed and run.
 
 ### Camera coverage
 
-Choose **Low** (1 FPS), **Medium** (3 FPS, default), **Dense** (6 FPS) or
-**Custom** (0.1 to 60 FPS) for video. Dense can help during fast turns.
-The source frame rate and maximum frame count still limit usable views.
+For a room walkthrough, start with **Medium** (10 FPS, default). Use
+**Low** (3 FPS) for slow movement, **Dense** (20 FPS) or **Ultra detailed**
+(24 FPS) for quick turns, or **Custom** (0.1 to 60 FPS) for your own rate.
+FeedForward matches the frame limit to the clip length and FPS. It flags
+automatic increases and pauses reconstruction if a manual limit is too low.
+For example, one minute at 10 FPS requests 600 views.
+
+The panel marks settings at risk of exhausting NVIDIA VRAM. Lower the FPS,
+split the clip or explicitly override the warning for one run. Estimates
+cannot guarantee that a job will fit.
 See [coverage and frame limits](SETUP.md#camera-coverage) for examples.
 
 Neural inference can shorten the route from footage to training by predicting
@@ -114,7 +121,7 @@ applying a threshold to a long walkthrough.
 
 ### Model quality
 
-Start with **Balanced**. **Fast** reduces computation and the frame budget.
+Start with **Balanced**. **Fast** reduces computation and the starting frame budget.
 **High Quality** increases the budget or model effort where available.
 [Compare the backend settings](SETUP.md#model-quality) before increasing
 quality on a GPU with limited memory.
@@ -149,6 +156,8 @@ does not run the editor or train splats. See the [hardware guide](SETUP.md#hardw
 for platform limits, experimental devices and setup details.
 
 ## Quick install
+
+[Watch the installation guide on YouTube](https://youtu.be/QxSgL5dQl9E)
 
 1. In LichtFeld Studio 0.4.2 or newer, open **Plugin Marketplace** from the
    puzzle-piece icon. Paste the repository

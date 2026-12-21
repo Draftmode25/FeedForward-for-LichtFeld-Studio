@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Callable
 
 from . import compute
@@ -113,7 +114,7 @@ def hardware_report() -> dict[str, object]:
     report = next((item for item in reports if item["supported"] is True), None)
     if report is None:
         report = next((item for item in reports if item["supported"] is None), reports[0])
-    return base | report
+    return base | report | {"multiple_gpus": len(reports) > 1}
 
 
 def _gpu_report(row: list[str]) -> dict[str, object]:
@@ -353,15 +354,9 @@ def install_dependencies(cancel, progress, key, refine=False, *, uv=None, host_p
             "Creating isolated environment",
         )
     pip = ["pip", "install", "--python", str(python)]
-    torch = (compute.torch_install(target) if key == "loopmap" else
-             ["--index-url", "https://download.pytorch.org/whl/cu128", "torch==2.8.0"])
-    if "torchvision" in spec.imports:
-        torch.append("torchvision==0.23.0")
-    run(
-        pip + torch,
-        0.10,
-        f"Installing PyTorch for {target}",
-    )
+    with TemporaryDirectory(prefix="feedforward-torch-") as tmp:
+        torch = compute.torch_install(target, Path(tmp), vision="torchvision" in spec.imports)
+        run(pip + torch, 0.10, f"Installing PyTorch for {target}")
     cv = "opencv-python-headless" if key == "loopmap" else "opencv-python"
     deps = [
         "numpy<2" if key == "omega" else "numpy",

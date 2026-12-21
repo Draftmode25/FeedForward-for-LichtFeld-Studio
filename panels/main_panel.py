@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-from math import ceil
 import re
 import threading
 from collections.abc import Callable
@@ -32,9 +31,10 @@ from ..installer import (
     storage_report,
     missing_dependencies,
 )
-from ..runtime import run_setup, run_worker
+from ..runtime import probe_worker_video, run_setup, run_worker
+from .frame_plan import frame_budget, matching_fps, memory_warning, required_views, suggested_rate, uses_nvidia
 
-COVERAGE = (("Low", 1.0), ("Medium", 3.0), ("Dense", 6.0), ("Custom", None))
+COVERAGE = (("Low", 3.0), ("Medium", 10.0), ("Dense", 20.0), ("Ultra detailed", 24.0), ("Custom", None))
 MODEL_PREFERENCES = Path.home() / ".lichtfeld/feedforward/model-selection.json"
 
 
@@ -191,12 +191,13 @@ class FeedForwardPanel(lf.ui.Panel):
         self.local_config = ""
         self.offline = False
         self.coverage = 1
-        self.custom_fps = 3.0
+        self.custom_fps = COVERAGE[self.coverage][1]
         self._video_info = ("", None, None)
+        self._probe_backend = None
         self._video_probe = None
         self.blur_filter = False
         self.blur_threshold = 50.0
-        self.auto_frame_count = True
+        self._reset_frame_limit()
         self.point_budget = 100_000
         self.conf_threshold = 1.5
         self.geometry_preset = 0
@@ -361,8 +362,9 @@ class FeedForwardPanel(lf.ui.Panel):
         if self._training_active():
             self._status_changed("Stop training before starting reconstruction.", failed=True)
             return
-        if self.key != "loopmap" and self._hardware and self._hardware.get("supported") is False:
-            self._status_changed(str(self._hardware["message"]), failed=True)
+        reason = self._start_block()
+        if reason:
+            self._status_changed(reason, failed=True)
             return
         needs_install = bool(self._missing_dependencies())
         if needs_install and not self._check_install_storage():
@@ -402,6 +404,10 @@ class FeedForwardPanel(lf.ui.Panel):
             return
         use_depth = self.write_depth_maps
         use_normals = self.use_normals
+        target = self._target_views()
+        count = self._planned_count()
+        overridden = self._memory_override == self._memory_key()
+        self._memory_override = None
 
         def reconstruct(progress: Progress) -> None:
             if needs_install:
@@ -427,6 +433,23 @@ class FeedForwardPanel(lf.ui.Panel):
                         raise InterruptedError()
                 if not active or active[0]:
                     raise RuntimeError("Stop training before starting reconstruction.")
+                if not settings["input_is_images"] and target is None:
+                    duration, native = probe_worker_video(settings["backend"], source_path.resolve())
+                    if duration:
+                        self._video_info = (source, duration, native)
+                        if required_views(duration, settings["fps"], native) > settings["max_frames"]:
+                            raise RuntimeError("Video duration is now available. Review the updated frame limit.")
+            if self._cancel.is_set():
+                raise InterruptedError()
+            # Installation or other applications may have changed free memory.
+            if uses_nvidia(settings["backend"], self._hardware or {}):
+                hardware = hardware_report()
+                self._hardware = hardware
+                if settings["backend"] != "loopmap" and hardware.get("supported") is False:
+                    raise RuntimeError(str(hardware["message"]))
+                warning = memory_warning(settings, count, hardware)
+                if warning and not overridden:
+                    raise RuntimeError("VRAM check changed. Review the memory warning before starting again.")
             if self._cancel.is_set():
                 raise InterruptedError()
             dataset = run_worker(settings, self._cancel, progress)
@@ -445,6 +468,8 @@ class FeedForwardPanel(lf.ui.Panel):
             if self._cancel.is_set():
                 raise InterruptedError("Dependency installation cancelled")
             self._dependencies_cache = None
+            if not self._video_info[1]:
+                self._probe_backend = None
 
     def _check_install_storage(self) -> bool:
         if not self._check_storage(force=True):
@@ -473,6 +498,7 @@ class FeedForwardPanel(lf.ui.Panel):
     def _refresh_hardware(self) -> None:
         if self._hardware_thread and self._hardware_thread.is_alive():
             return
+        self._memory_override = None
 
         def probe() -> None:
             try:
@@ -722,7 +748,7 @@ class FeedForwardPanel(lf.ui.Panel):
             self._last_model[method] = key
             self.quality = 1
             self.options = MODELS[key].options()
-            self.auto_frame_count = True
+            self._reset_frame_limit()
             self.local_checkpoint = self.local_config = ""
             self._dependencies_cache = None
             self._status_changed("")
@@ -739,12 +765,18 @@ class FeedForwardPanel(lf.ui.Panel):
 
     def _draw_quality(self, ui, spec):
         choices = [*QUALITY[:3], "Custom (edit advanced settings)"]
+        if self._hardware and (self.use_image_dir or self._target_views()):
+            for index in range(3):
+                settings = spec.options(index)
+                count = self._target_views() or settings["max_frames"]
+                if memory_warning(settings, count, self._hardware):
+                    choices[index] += " (VRAM risk)"
         changed, idx = ui.combo("Model quality", self.quality, choices)
         if changed:
             self.quality = idx
             if idx < 3:
                 self.options = spec.options(idx)
-                self.auto_frame_count = True
+                self._reset_frame_limit()
             else:
                 # LichtFeld only reads default_open when creating a header.
                 # Recreate just this header on explicit selection, never while typing.
@@ -839,21 +871,29 @@ class FeedForwardPanel(lf.ui.Panel):
 
     def _draw_coverage(self, ui):
         labels = [f"{name} ({value:g} FPS)" if value else name for name, value in COVERAGE]
+        source = self.video_path.strip()
+        path, duration, native = self._video_info
+        if self._hardware and source == path and duration:
+            for index, (_, rate) in enumerate(COVERAGE):
+                count = required_views(duration, rate or self.custom_fps, native)
+                if count and memory_warning(self.options, count, self._hardware):
+                    labels[index] += " (VRAM risk)"
         changed, index = ui.combo("Camera coverage", self.coverage, labels)
         if changed and 0 <= index < len(COVERAGE):
             self.coverage = index
         self._tooltip(
-            ui, "Dense samples more often during turns. It cannot recover angles missing from the recording."
+            ui, "Higher rates help with quick turns. Source FPS and Maximum processed frames limit the views kept."
         )
         if COVERAGE[self.coverage][1] is None:
             _, self.custom_fps = ui.input_float("Frames per second", self.custom_fps, 0.25, 1.0, "%.2f")
-        source = self.video_path.strip()
         if (
             not source
-            or source == self._video_info[0]
+            or (source == path and (duration or self._probe_backend == self.key))
             or (self._video_probe and self._video_probe.is_alive())
         ):
             return
+
+        key = self.key
 
         def inspect():
             duration = native = None
@@ -861,15 +901,88 @@ class FeedForwardPanel(lf.ui.Panel):
                 path = Path(source).expanduser()
                 if path.is_file():
                     duration, native = probe_video(path.resolve(), allow_opencv=False)
+                    if not duration:
+                        duration, native = probe_worker_video(key, path.resolve())
             except (OSError, ValueError, RuntimeError):
                 pass
+            self._probe_backend = key
             self._video_info = (source, duration, native)
 
         self._video_probe = threading.Thread(target=inspect, name="feedforward-clip-info", daemon=True)
         self._video_probe.start()
 
+    def _reset_frame_limit(self):
+        self.auto_frame_count = True
+        self._base_limit = self.options["max_frames"]
+        self._linked_custom = False
+        self._frame_context = None
+        self._frame_notice = ""
+        self._memory_override = None
+
+    def _target_views(self):
+        source, duration, native = self._video_info
+        if self.use_image_dir or not source or source != self.video_path.strip():
+            return None
+        return required_views(duration, self.fps, native)
+
+    def _sync_frame_limit(self, spec, *, force=False):
+        """Only a new source, FPS or preset can replace a user's manual edit."""
+        source = "" if self.use_image_dir else self.video_path.strip()
+        context = (self.key, source, self.fps)
+        target = self._target_views()
+        if not force and self._frame_context == (context, target):
+            return
+        same_request = self._frame_context and self._frame_context[0] == context
+        self._frame_context = (context, target)
+        self._frame_notice = ""
+        self._memory_override = None
+        old = self.options["max_frames"]
+        if not force and not self.auto_frame_count and not self._linked_custom:
+            # A manual limit entered during a background probe wins on completion.
+            if same_request or not target or target <= old:
+                return
+        limit, automatic = frame_budget(spec, self._base_limit, target or 0)
+        self.options["max_frames"] = limit
+        self.auto_frame_count = automatic
+        self._linked_custom = not automatic
+        if target and (limit > self._base_limit or limit > old):
+            label = QUALITY[spec.budgets.index(limit)] if automatic else "Custom"
+            change = f"raised from {old:,} to" if limit > old else "set to"
+            self._frame_notice = (
+                f"Frame limit {change} {limit:,} ({label} frame budget) for {target:,} requested views. "
+                "Check VRAM before starting."
+            )
+
+    def _planned_count(self):
+        limit = max(1, self.options["max_frames"])
+        return min(limit, self._target_views() or limit)
+
+    def _memory_key(self):
+        return (self.image_dir if self.use_image_dir else self.video_path, self.use_image_dir,
+                self._target_views(), self.coverage, self.fps, self.adaptive, self.quality,
+                tuple(self.options.items()), self.refine, self.point_budget, self.write_depth_maps,
+                self.blur_filter, self.blur_threshold, self._hardware)
+
+    def _start_block(self):
+        if self._memory_override != self._memory_key():
+            self._memory_override = None
+        if not self.use_image_dir and self.video_path.strip():
+            if self._video_info[0] != self.video_path.strip():
+                return "Checking video duration and frame rate..."
+            target = self._target_views()
+            if target and target > self.options["max_frames"]:
+                return "Frame mismatch. Lower the FPS or raise Maximum frames to match the clip."
+        if self._hardware is None or (self._hardware_thread and self._hardware_thread.is_alive()):
+            return "Checking GPU memory..."
+        if self.key != "loopmap" and self._hardware.get("supported") is False:
+            return str(self._hardware["message"])
+        warning = memory_warning(self.options, self._planned_count(), self._hardware)
+        if not warning:
+            self._memory_override = None
+        return warning if self._memory_override is None else ""
+
     def _coverage_preview(self, ui, spec, limit):
-        """Show the practical ceiling without changing the requested model budget."""
+        """Offer explicit fixes instead of overwriting a manual limit on redraw."""
         if self.use_image_dir or not self.video_path.strip() or limit < spec.minimum:
             return
         if not 0.1 <= self.fps <= 60:
@@ -878,9 +991,13 @@ class FeedForwardPanel(lf.ui.Panel):
         source, duration, native = self._video_info
         if not duration or source != self.video_path.strip():
             ui.text_wrapped(
-                f"At {self.fps:g} FPS, the {limit}-frame limit covers {limit / self.fps:.1f} seconds before sampling slows."
+                "Reading clip information..." if source != self.video_path.strip() else
+                f"Duration unavailable. Cannot match FPS automatically. Keeping the {limit:,}-frame limit."
             )
             return
+        if self._frame_notice:
+            ui.text_colored("Frame limit updated", (1.0, 0.65, 0.2, 1.0))
+            ui.text_wrapped(self._frame_notice)
         pool = limit * 3 if self.adaptive else limit
         rate = sample_rate(self.fps, duration, pool, native)
         views = min(limit, round(duration * rate))
@@ -890,33 +1007,82 @@ class FeedForwardPanel(lf.ui.Panel):
             ui.text_wrapped(f"About {views} views at {rate:.3g} FPS before blur filtering.")
         if views < spec.minimum:
             ui.text_wrapped(f"{spec.name} needs {spec.minimum} views. Increase FPS or choose a longer clip.")
-        elif duration * min(self.fps, native or self.fps) > limit + 0.5:
-            target = ceil(duration * min(self.fps, native or self.fps))
-            memory = estimate_gib(self.options, target)
+        elif (target := self._target_views()) and target > limit:
+            ui.text_colored("FPS / frame limit mismatch", (1.0, 0.45, 0.25, 1.0))
             ui.text_wrapped(
-                f"The {limit}-frame limit caps coverage. For the full target, set Maximum frames to {target:,} "
-                f"(about {memory:.1f} GiB VRAM) or split the clip."
+                f"The {limit:,}-frame limit caps coverage. This clip needs {target:,} views. "
+                "Lower the FPS, raise Maximum frames or split the clip."
             )
-            self._tooltip(
-                ui,
-                "Choose Custom under Maximum processed frames to edit the limit. The memory estimate is approximate.",
-            )
+            if self._button(ui, f"Match limit to {target:,} frames", full_width=True):
+                self.options["max_frames"] = target
+                self.auto_frame_count = False
+                self._linked_custom = False
+            rate = matching_fps(duration, limit)
+            if rate is not None and self._button(ui, f"Lower to {rate:g} FPS", full_width=True):
+                self.coverage = len(COVERAGE) - 1
+                self.custom_fps = rate
         elif native and self.fps > native:
             ui.text_wrapped(f"Source video averages {native:.3g} FPS. Higher targets cannot add new views.")
 
     def _draw_frame_limit(self, ui, spec):
+        self._sync_frame_limit(spec)
         changed, mode = ui.combo(
             "Maximum processed frames", int(not self.auto_frame_count), ["Automatic", "Custom"]
         )
         if changed:
             self.auto_frame_count = mode == 0
+            self._linked_custom = False
+            self._frame_notice = ""
             if self.auto_frame_count:
-                self.options["max_frames"] = spec.budgets[self.quality if self.quality < 3 else 1]
+                self._sync_frame_limit(spec, force=True)
         self._tooltip(
-            ui, "Automatic uses the model and quality preset. Custom sets a maximum across the entire clip."
+            ui, "Automatic matches the clip and FPS to a frame budget. Custom lets you edit the limit."
         )
         if not self.auto_frame_count:
-            _, self.options["max_frames"] = ui.input_int("Maximum frames", self.options["max_frames"], 1, 20)
+            edited, limit = ui.input_int("Maximum frames", self.options["max_frames"], 1, 20)
+            if edited:
+                self.options["max_frames"] = limit
+                self._linked_custom = False
+                self._frame_notice = ""
+
+    def _draw_memory_guard(self, ui):
+        hardware = self._hardware
+        block = self._start_block()
+        if hardware is None or not uses_nvidia(self.key, hardware):
+            if block:
+                ui.text_wrapped(block)
+            return not block
+        count = self._planned_count()
+        estimate = estimate_gib(self.options, count)
+        free, total = hardware.get("free_vram_gib"), hardware.get("total_vram_gib")
+        ui.text_wrapped(f"Estimated VRAM for up to {count:,} views: {estimate:.1f} GiB.")
+        if free is not None and total is not None:
+            ui.text_wrapped(f"{hardware.get('name', 'GPU')}: {free:.1f} GiB free of {total:.1f} GiB at last check.")
+        risk = memory_warning(self.options, count, hardware)
+        if block and block != risk:
+            ui.text_wrapped(block)
+        elif risk:
+            ui.text_colored("VRAM warning", (1.0, 0.45, 0.25, 1.0))
+            ui.text_wrapped(risk)
+            if block:
+                ui.text_wrapped("Reconstruction is disabled for these settings.")
+                if self._target_views():
+                    rate = suggested_rate(self.options, count, MODELS[self.key].minimum,
+                                          self._video_info[1], hardware)
+                    if rate and self._button(ui, f"Reduce coverage to {rate:g} FPS", full_width=True):
+                        self.coverage = len(COVERAGE) - 1
+                        self.custom_fps = rate
+                        self._sync_frame_limit(MODELS[self.key])
+                        return False
+                if self._button(ui, "Override VRAM warning for one run", full_width=True):
+                    self._memory_override = self._memory_key()
+            else:
+                ui.text_wrapped("Override active for the next run. Reconstruction may fail.")
+                if self._button(ui, "Cancel VRAM override", full_width=True):
+                    self._memory_override = None
+            if self._button(ui, "Recheck VRAM", full_width=True):
+                self._refresh_hardware()
+        return not block
 
     def _draw_reconstruct(self, ui):
         if self._refresh_hardware_pending:
@@ -963,15 +1129,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 with ui.column():
                     count = self.options["max_frames"]
                     self._coverage_preview(ui, spec, count)
-                    estimate = estimate_gib(self.options, count)
-                    ui.text_wrapped(
-                        f"Up to {count} frames. Rough NVIDIA VRAM estimate at this limit: {estimate:.1f} GiB."
-                    )
-                    free = (self._hardware or {}).get("free_vram_gib")
-                    if free and estimate > free:
-                        ui.text_wrapped(
-                            f"Only {free:.1f} GiB free at last check. Consider Fast or fewer frames."
-                        )
+                    ui.text_wrapped(f"Maximum processed frames: {self.options['max_frames']:,}.")
                 with ui.column():
                     if (licensing.restricted(spec) and spec.key not in self._acknowledged) or (
                         spec.gated and not self._setup_reports.get(self._selection(), {}).get("ready")
@@ -1032,10 +1190,13 @@ class FeedForwardPanel(lf.ui.Panel):
                     ui,
                     "Adds processing time. Uses verified feature matches to adjust existing camera poses. Requires a successful model run.",
                 )
+        with ui.column():
+            allowed = self._draw_memory_guard(ui)
         with ui.row() as row:
-            row.enabled = not self._busy()
+            row.enabled = not self._busy() and allowed
             if self._button(row, "Extract, Reconstruct & Load", "success", full_width=True):
-                self._start_reconstruction()
+                if allowed:
+                    self._start_reconstruction()
             self._tooltip(
                 row,
                 f"Installs missing dependencies for {spec.name}. Opens COLMAP for inspection before training.",

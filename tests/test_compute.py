@@ -4,6 +4,7 @@
 """Device and installation coverage without loading GPU runtimes in the host."""
 
 import os
+import tomllib
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -122,17 +123,53 @@ class DeviceTests(TestCase):
         with patch.object(compute.sys, "platform", "darwin"), patch.object(compute.platform, "machine", return_value="arm64"):
             self.assertEqual(compute.wheel_target({}), "mps")
 
+    def test_cuda_install_scopes_index_to_device_wheels(self):
+        def check_command(command, **kwargs):
+            if "-r" not in command:
+                return
+            path = Path(command[command.index("-r") + 1])
+            manifests.append((path, tomllib.loads(path.read_text(encoding="utf-8"))))
+            self.assertIn("https://pypi.org/simple", command)
+            self.assertFalse({"--no-config", "--exclude-newer", "--index-strategy"}.intersection(command))
+
+        for key in MODELS:
+            manifests = []
+            report = dict(name="test", message="", supported=True, detected=True)
+            with (self.subTest(key=key), patch("feedforward.licensing.require_ack"),
+                  patch.dict(os.environ, {compute.DEVICE_ENV: "cuda"}),
+                  patch.object(installer, "hardware_report", return_value=report),
+                  patch.object(installer, "interpreter", return_value=Path(__file__)),
+                  patch.object(installer, "_run", side_effect=check_command)):
+                installer.install_dependencies(Event(), Mock(), key, uv=__file__)
+                [(path, manifest)] = manifests
+                self.assertFalse(path.exists())
+                pins = ["torch==2.8.0+cu128"]
+                if key in ("lingbot1", "omega"):
+                    pins.append("torchvision==0.23.0+cu128")
+                self.assertEqual(manifest["project"]["dependencies"], pins)
+                uv = manifest["tool"]["uv"]
+                self.assertEqual(uv["index"], [dict(name="pytorch", explicit=True,
+                                                    url="https://download.pytorch.org/whl/cu128")])
+                self.assertEqual(uv["sources"], {pin.split("==")[0]: {"index": "pytorch"} for pin in pins})
+
     def test_install_without_nvidia(self):
+        def inspect(command, **kwargs):
+            if "-r" in command:
+                manifests.append(Path(command[command.index("-r") + 1]).read_text(encoding="utf-8"))
+
         for target, index in (("cpu", "/cpu"), ("xpu", "/xpu"), ("rocm", "/rocm6.4"),
                               ("mps", "pypi.org"), ("mlx", "pypi.org")):
+            manifests = []
             os.environ[compute.DEVICE_ENV] = target
             with (patch("feedforward.licensing.require_ack"),
                   patch.object(installer, "hardware_report", return_value={"supported": False}),
                   patch.object(installer, "interpreter", return_value=Path(__file__)),
-                  patch.object(installer, "_run") as run):
+                  patch.object(installer, "_run", side_effect=inspect) as run):
                 installer.install_dependencies(Event(), Mock(), "loopmap", uv=__file__)
             commands = [call.args[0] for call in run.call_args_list]
-            self.assertIn(index, " ".join(commands[0]))
+            self.assertIn(index, " ".join(commands[0] + manifests))
+            if target in ("xpu", "rocm"):
+                self.assertIn(f"pytorch-triton-{target}==3.4.0", manifests[0])
             self.assertNotIn("triton-windows", str(commands))
             self.assertEqual("mlx==" in str(commands), target == "mlx")
 

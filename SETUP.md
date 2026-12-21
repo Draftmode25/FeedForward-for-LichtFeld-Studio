@@ -8,7 +8,8 @@ at relative scale. Independently validate any precision or safety application
 and check prohibitions before use.
 
 Install the plugin once. Then install only the models you want to use.
-Use [the Marketplace](#install-from-lichtfeld-studio) or [a plugin ZIP](#install-from-a-zip).
+[Watch the installation guide on YouTube](https://youtu.be/QxSgL5dQl9E)
+or follow the steps for [the Marketplace](#install-from-lichtfeld-studio) or [a plugin ZIP](#install-from-a-zip).
 
 - [Check hardware, storage and model requirements](#hardware-and-storage)
 - [Choose a reconstruction method](#choose-a-reconstruction-method)
@@ -160,6 +161,7 @@ to [Request access and download](#request-access-and-download).
 | Pending or refused file access | Check the official model page and account. A generic refusal can also mean limited token permissions. |
 | Checkpoint missing or incomplete | Check free space, clear an incorrect local path, turn off **Cached weights only** and retry the download. |
 | Package import check failed | Check the GPU and Windows prerequisites, then choose **Repair Dependencies**. |
+| PyTorch setup fails on `filelock` with `exclude-newer` enabled | Update FeedForward and run **Repair Dependencies**. Setup now uses PyPI for ordinary dependencies and keeps your uv age limit. If the cutoff excludes a required build, retry once it qualifies. |
 
 ### Account and privacy
 
@@ -281,18 +283,37 @@ Image folders keep their existing frame selection controls.
 
 | Coverage | Target | Suggested use |
 | --- | ---: | --- |
-| Low | 1 FPS | Slow movement with lots of overlap |
-| Medium | 3 FPS | Default for a typical walkthrough |
-| Dense | 6 FPS | Faster motion, close surfaces and turns |
+| Low | 3 FPS | Slow movement with lots of overlap |
+| Medium | 10 FPS | Default for walking through a room |
+| Dense | 20 FPS | Faster motion, close surfaces and turns |
+| Ultra detailed | 24 FPS | Short, quick passes recorded at 24 FPS or higher |
 | Custom | 0.1 to 60 FPS | Enter your own rate in **Frames per second** |
 
-The preview uses FFprobe when available to estimate the number of views
-before blur filtering. The model's frame limit still applies. With LoopMap
-on Balanced, a 60-second video at 6 FPS would need 360 views. The default
-120-frame ceiling allows about 2 FPS across that minute with fixed sampling.
-To use more views, choose **Custom** under **Maximum processed frames** and raise **Maximum
-frames** if memory allows. Check the VRAM estimate or split the clip.
-Adaptive selection can retain fewer views than the preview.
+**Automatic frame limits.** FeedForward reads the duration and average
+source FPS with FFprobe or the installed worker's OpenCV. It multiplies
+the duration by the requested FPS, capped at the source rate when known,
+and rounds up. Adaptive selection and blur filtering can keep fewer views.
+If duration is unavailable, the panel warns you and keeps a frame limit.
+Check the clip length and set a manual limit in that case.
+
+When the current budget is too small, FeedForward shows a notice and
+uses the next frame budget that fits. It keeps the model settings intact.
+If no preset fits, **Maximum processed frames** changes to **Custom** with
+the required count. Here is how LoopMap on Balanced handles a 30 FPS source.
+
+| Clip | Requested coverage | Requested views | Frame limit |
+| --- | --- | ---: | --- |
+| 10 seconds | Medium, 10 FPS | 100 | 120 (Balanced) |
+| 20 seconds | Medium, 10 FPS | 200 | 240 (High Quality frame budget only) |
+| 60 seconds | Medium, 10 FPS | 600 | Custom, 600 |
+| 60 seconds | Ultra detailed, 24 FPS | 1,440 | Custom, 1,440 |
+
+**FPS / frame limit mismatch.** If you then type a smaller limit, the
+panel keeps your edit and disables reconstruction. Choose **Match limit**
+to raise it or **Lower to** to fit the clip into the smaller budget when
+possible. For example, 120 frames over 60 seconds allows 2 FPS. Changing
+the requested FPS again can raise the limit. A higher limit is fine because
+it does not force additional frames.
 
 Sampling faster can capture intermediate positions already in the recording.
 If a wall was always occluded or filmed from only one direction, record
@@ -308,20 +329,41 @@ With **Skip blurry frames** enabled, images below **Min. sharpness score**
 are skipped. The default is 50. This is Laplacian variance, an edge detail
 score that can exceed 100. Lower it if smooth surfaces lose too many views.
 
+### VRAM warnings
+
+The panel checks total and free NVIDIA memory. It estimates memory for
+the expected views before filtering, or the frame limit for image folders
+and clips of unknown duration. **VRAM risk** marks coverage and quality
+choices that need review. You can preview those settings, but reconstruction
+is disabled when the estimate reaches 90% of available memory. This is a
+precaution. Actual memory use depends on the model, scene and other GPU work.
+
+Where possible, **Reduce coverage** suggests a lower custom FPS that fits
+the estimate. You can also try **Fast** or a shorter clip. Close other GPU applications
+and use **Recheck VRAM** to refresh the reading. If memory cannot be verified
+or several NVIDIA GPUs are detected, confirm the risk manually. The estimate
+does not apply to explicitly selected CPU or non-NVIDIA LoopMap devices.
+
+**Override VRAM warning for one run** enables the selected settings.
+Changing the FPS, frame limit or model settings clears the override. It
+cannot bypass a frame mismatch or a model's hardware requirements.
+FeedForward checks memory again before launching the worker. A run can
+still run out of memory or fail. Save your work before overriding.
+
 ### Model quality
 
 **Custom (edit advanced settings)** opens **Advanced model settings** with
 the current values. A named preset resets the model options and automatic
 frame limit. Set any manual frame limit after selecting the preset.
 
-| Backend | Frame ceilings, Fast / Balanced / High Quality | Main differences |
+| Backend | Starting frame limits, Fast / Balanced / High Quality | Main differences |
 | --- | --- | --- |
 | LingBot 1 | 160 / 320 / 512 | Camera iterations and persistent interval |
 | LingBot 2 | 320 / 1200 / 1200 | 96 / 320 / 512 persistent frames, compact BF16 weights on Fast |
 | VGGT-Omega | 32 / 64 / 88 | 384 or 512 long side, or balanced 512 pixel budget |
 | LoopMap | 48 / 120 / 240 | 2 / 8 / 16 passes, 384 or 512 long side, adaptive cutoff |
 
-Under **Maximum processed frames**, choose **Automatic** for the preset limit or **Custom** for a manual budget. Editing inference
+Under **Maximum processed frames**, choose **Automatic** to match video coverage or **Custom** for a manual budget. Editing inference
 options selects **Custom**. Both LingBot integrations require eight usable
 views. VGGT-Omega processes all images together. LoopMap refines its own
 state from images. CPU offload requires memory-efficient mode. Reduce chunk

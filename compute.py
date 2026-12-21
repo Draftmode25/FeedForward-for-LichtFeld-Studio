@@ -3,6 +3,7 @@
 
 """Installation hints and worker runtime. Never import torch in LichtFeld."""
 
+import json
 import os
 import platform
 import sys
@@ -64,11 +65,32 @@ def wheel_target(report):
     return "cpu"
 
 
-def torch_install(target):
+def torch_install(target, directory, *, vision=False):
+    """Scope the vendor index to device wheels so uv can check dependency dates on PyPI."""
+    args = ["--default-index", "https://pypi.org/simple"]
     if target in ("mps", "mlx") or sys.platform == "darwin":
-        return ["--index-url", "https://pypi.org/simple", "torch==2.8.0"]
+        return args + ["torch==2.8.0"] + (["torchvision==0.23.0"] if vision else [])
     build = {"cuda": "cu128", "rocm": "rocm6.4", "cpu": "cpu", "xpu": "xpu"}[target]
-    return ["--index-url", f"https://download.pytorch.org/whl/{build}", f"torch==2.8.0+{build}"]
+    wheels = {"torch": f"2.8.0+{build}"}
+    if vision:
+        wheels["torchvision"] = f"0.23.0+{build}"
+    if target in ("xpu", "rocm"):
+        wheels[f"pytorch-triton-{target}"] = "3.4.0"
+
+    # uv pip install -r reads explicit package sources from a pyproject.
+    # Keep first-index resolution and the user's exclude-newer policy intact.
+    manifest = directory / "pyproject.toml"
+    pins = [f"{name}=={version}" for name, version in wheels.items()]
+    sources = "\n".join(f'{name} = {{ index = "pytorch" }}' for name in wheels)
+    manifest.write_text(
+        '[project]\nname = "feedforward-worker"\nversion = "0"\n'
+        f"dependencies = {json.dumps(pins)}\n\n"
+        f"[tool.uv.sources]\n{sources}\n\n"
+        '[[tool.uv.index]]\nname = "pytorch"\n'
+        f'url = "https://download.pytorch.org/whl/{build}"\nexplicit = true\n',
+        encoding="utf-8",
+    )
+    return args + ["-r", str(manifest)]
 
 
 def select(torch, key):

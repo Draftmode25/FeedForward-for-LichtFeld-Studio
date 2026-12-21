@@ -17,6 +17,23 @@ from .installer import interpreter, DependencyCheckError
 from .privacy import redact
 
 
+def probe_worker_video(key, video):
+    """Try the installed worker's OpenCV without loading native modules in the editor."""
+    python = interpreter(key)
+    if not python.is_file():
+        return None, None
+    try:
+        result = subprocess.run(
+            [str(python), "-I", "-X", "utf8", str(Path(__file__).with_name("worker.py")), "probe"],
+            input=json.dumps(str(video)), text=True, capture_output=True, check=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        duration, native = json.loads(result.stdout)
+        return duration, native
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None, None
+
+
 def run_worker(settings, cancel, progress):
     # Parent owns the staging area so even a cancelled CUDA call leaves no frames.
     parent = Path(settings["output_dir"]).expanduser().resolve()
