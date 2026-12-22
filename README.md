@@ -100,9 +100,12 @@ split the clip or explicitly override the warning for one run. Estimates
 cannot guarantee that a job will fit.
 See [coverage and frame limits](SETUP.md#camera-coverage) for examples.
 
-Neural inference can shorten the route from footage to training by predicting
-poses and dense depth directly. Indoor walls may have few feature matches.
-Prediction can add coverage there, but ambiguous surfaces can still produce
+FeedForward uses learned reconstruction models to estimate camera poses and
+scene geometry from captured imagery. It is not designed to generate missing
+viewpoints or reconstruct entirely unobserved regions. Reconstruction quality
+and completeness depend on the coverage of the original footage.
+
+Indoor walls may have few feature matches. Ambiguous surfaces can produce
 drift, duplicated walls or floaters. Evaluation should include camera motion,
 overlap, depth agreement and held-out views. A denser cloud alone tells you
 little about accuracy. Scale is relative.
