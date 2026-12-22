@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 ROOT = Path(__file__).resolve().parent
 FAIR = "FAIR-Noncommercial-Research-License-v1.txt"
 DINO = "DINOv3-License.txt"

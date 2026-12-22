@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 from fractions import Fraction
-from math import isfinite
+from math import ceil, isfinite
 from pathlib import Path
 from typing import Callable
 
@@ -308,7 +308,7 @@ def _extract_opencv(
 
 
 def extract_frames(
-    input_path: str | Path,
+    input_path: str | Path | list[str],
     output_images: str | Path,
     *,
     is_image_dir: bool,
@@ -332,7 +332,13 @@ def extract_frames(
     pool = limit * 3 if adaptive else limit
     if blur_threshold < 0:
         raise ValueError("Blur threshold cannot be negative.")
-    source = Path(input_path).expanduser().resolve()
+    multiple = isinstance(input_path, list)
+    sources = [Path(p).expanduser().resolve() for p in (input_path if multiple else [input_path])]
+    if not sources or (multiple and is_image_dir):
+        raise ValueError("Choose at least one video for the combined sequence.")
+    if multiple and (len(set(sources)) != len(sources) or limit < len(sources)):
+        raise ValueError("Choose distinct videos and allow at least one frame per clip.")
+    source = sources[0]
     output = Path(output_images).expanduser().resolve()
     if not source.exists():
         raise FileNotFoundError(f"Input path does not exist: {source}")
@@ -367,10 +373,13 @@ def extract_frames(
                 if i % 20 == 0:
                     progress(0.1 * i / len(sources), f"Normalizing images {i}/{len(sources)}")
         else:
-            try:
-                candidates = _extract_ffmpeg(source, temporary, fps, pool, identifiers, cancel, progress)
-            except FileNotFoundError:
-                candidates = _extract_opencv(source, temporary, fps, pool, identifiers, cancel, progress)
+            if multiple:
+                candidates = _extract_video_sequence(sources, temporary, fps, pool, identifiers, cancel, progress)
+            else:
+                try:
+                    candidates = _extract_ffmpeg(source, temporary, fps, pool, identifiers, cancel, progress)
+                except FileNotFoundError:
+                    candidates = _extract_opencv(source, temporary, fps, pool, identifiers, cancel, progress)
 
         if blur_filter and _cv2() is None:
             raise RuntimeError(
@@ -400,6 +409,50 @@ def extract_frames(
             frame_paths.append(destination)
         progress(0.2, f"Prepared {len(frame_paths)} RGB frames")
         return frame_paths
+
+
+def _extract_video_sequence(sources, temporary, fps, pool, identifiers, cancel, progress):
+    weights = []
+    for source in sources:
+        _cancelled(cancel)
+        if not source.is_file() or source.suffix.lower() not in VIDEO_EXTENSIONS:
+            raise ValueError(f"Missing or unsupported video: {source.name}")
+        duration, native = probe_video(source)
+        weights.append(max(1, ceil(duration * min(fps, native or fps) - 1e-8)) if duration else None)
+    if any(weight is None for weight in weights):
+        # Use equal shares when the relative lengths cannot be measured.
+        weights = [1] * len(sources)
+        budget = pool
+    else:
+        budget = min(pool, sum(weights))
+    extra = budget - len(sources)
+    total = sum(weights) - len(sources)
+    candidates = []
+    assigned = cumulative = 0
+    for index, (source, weight) in enumerate(zip(sources, weights, strict=True), 1):
+        _cancelled(cancel)
+        cumulative += weight - 1
+        share = extra * cumulative // total if total else extra * index // len(sources)
+        limit = 1 + share - assigned
+        assigned = share
+        folder = temporary / str(index)
+        folder.mkdir()
+        ids = []
+
+        def report(fraction, message):
+            progress((0.15 * (index - 1) + fraction) / len(sources), f"Clip {index}/{len(sources)}. {message}")
+
+        try:
+            paths = _extract_ffmpeg(source, folder, fps, limit, ids, cancel, report)
+        except FileNotFoundError:
+            paths = _extract_opencv(source, folder, fps, limit, ids, cancel, report)
+        if not paths:
+            raise ValueError(f"No frames decoded from clip {index}: {source.name}")
+        # Some decoders return an extra frame at a rounding boundary.
+        selected = [0] if limit == 1 else _evenly_spaced(list(range(len(paths))), limit)
+        candidates.extend(paths[i] for i in selected)
+        identifiers.extend(f"clip{index}:{ids[i]}" for i in selected)
+    return candidates
 
 
 def adaptive_selection(paths, limit, minimum, cancel, progress):

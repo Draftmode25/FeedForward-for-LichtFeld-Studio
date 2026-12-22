@@ -184,6 +184,39 @@ class SetupPanelTests(unittest.TestCase):
         self.assertTrue(panel.auto_frame_count)
         self.assertFalse(panel._frame_notice)
 
+    def test_video_rows_keep_both_actions_in_the_same_columns(self):
+        panel = self.panel
+        panel.video_paths = ["a.mov", "b.mov"]
+        row = self.ui.row.return_value.__enter__.return_value
+        with patch.object(host.ui, "open_slam_capture_files_dialog", create=True):
+            row.button_styled.side_effect = [True, False, False, False]
+            panel._draw_video_sequence(self.ui)
+            self.assertEqual(panel.video_paths, ["a.mov", "b.mov"])
+            row.begin_disabled.assert_called_once()
+            row.end_disabled.assert_called_once()
+            self.assertEqual(
+                [call.args for call in row.button_styled.call_args_list],
+                [(label, "clip", (-1.0, 0.0)) for label in ("Move up", "Remove")] * 2,
+            )
+            row.button_styled.side_effect = [False, False, True, False]
+            panel._draw_video_sequence(self.ui)
+            self.assertEqual(panel.video_paths, ["b.mov", "a.mov"])
+            row.button_styled.side_effect = [False, True, False, False]
+            panel._draw_video_sequence(self.ui)
+            self.assertEqual(panel.video_paths, ["a.mov"])
+
+    def test_multiple_videos_use_each_clip_rate_for_one_frame_budget(self):
+        panel = self._clip()
+        panel.multi_video = True
+        panel.video_paths = ["first.mp4", "second.mp4"]
+        panel._video_info = (tuple(panel.video_paths), 60, ((30, 6), (30, 30)))
+        panel._sync_frame_limit(main_panel.MODELS[panel.key])
+        self.assertEqual(panel._target_views(), 480)
+        self.assertEqual(panel.options["max_frames"], 480)
+        self.assertFalse(panel.auto_frame_count)
+        panel.video_paths.reverse()
+        self.assertIn("Checking video", panel._start_block())
+
     def test_custom_fractional_and_source_fps_and_model_change(self):
         panel = self._clip(60.01, 15)
         panel.coverage = 3

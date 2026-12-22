@@ -251,6 +251,46 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(list((self.root / "out").iterdir()))
         self.assertTrue(all(p.exists() for p in self.frames))
 
+    def test_combined_video_reconstruction_passes_ordered_frames_to_one_inference(self):
+        clips = [self.root / "z" / "walk.mp4", self.root / "a" / "walk.mp4"]
+        for clip in clips:
+            clip.parent.mkdir()
+            clip.touch()
+        decoded = []
+
+        def decode(clip, folder, fps, limit, ids, cancel, progress):
+            decoded.append((clip, limit))
+            paths = []
+            for i in range(limit):
+                path = folder / f"candidate_{i:06d}.jpg"
+                Image.new("RGB", (96, 64), (30 if clip == clips[0] else 200, 0, 0)).save(path)
+                ids.append(f"{clip.name}#frame={i}")
+                paths.append(path)
+            return paths
+
+        def infer(frames, settings, cancel, progress, metrics):
+            self.assertEqual(len(frames), 12)
+            self.assertEqual([p.name for p in frames], [f"frame_{i:06d}.jpg" for i in range(1, 13)])
+            colors = []
+            for frame in frames:
+                with Image.open(frame) as image:
+                    colors.append(image.getpixel((0, 0))[0] > 100)
+            self.assertEqual(colors, [False] * 4 + [True] * 8)
+            return Result(self.views(frames), {})
+
+        settings = dict(self.settings, input_path=list(map(str, clips)), input_is_images=False,
+                        fps=10, max_frames=12)
+        with (patch("feedforward.extraction.probe_video", side_effect=[(1, 30), (2, 30)]),
+              patch("feedforward.extraction._extract_ffmpeg", side_effect=decode),
+              patch("feedforward.pipeline.infer", side_effect=infer) as model):
+            output = run_pipeline(settings, self.cancel, quiet)
+            model.assert_called_once()
+        self.assertEqual(decoded, [(clips[0], 4), (clips[1], 8)])
+        self.assertTrue((output / "sparse" / "0" / "images.txt").is_file())
+        self.assertEqual(len(list((output / "images").glob("*.jpg"))), 12)
+        from feedforward.pipeline import signature
+        self.assertNotEqual(signature(settings), signature(dict(settings, input_path=settings["input_path"][::-1])))
+
     def test_reject_mismatched_checkpoint(self):
         with self.assertRaisesRegex(ValueError, "checksum"):
             checkpoint(dict(backend="loopmap", checkpoint=str(self.frames[0])))

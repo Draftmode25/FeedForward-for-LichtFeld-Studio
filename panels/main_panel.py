@@ -19,7 +19,7 @@ import lichtfeld as lf
 from .. import licensing
 from ..privacy import redact
 from ..backends import LOOPMAP_ACCELERATION, MODELS, QUALITY, Progress, estimate_gib, validate
-from ..extraction import probe_video, sample_rate
+from ..extraction import VIDEO_EXTENSIONS, probe_video, sample_rate
 from ..installer import (
     DependencyCheckError,
     ESTIMATED_ENV_GIB,
@@ -151,6 +151,14 @@ class FeedForwardPanel(lf.ui.Panel):
         #im-root.labels-medium .setting-row > .prop-label { width: 132dp; }
         #im-root.labels-large .setting-row > .prop-label { width: 176dp; }
         #im-root.labels-wide .setting-row > .prop-label { width: 224dp; }
+        #im-root .im-line > .btn--clip {
+            text-align: center;
+            line-height: 20dp;
+            padding: 3dp 6dp;
+            margin-top: 2dp;
+            margin-bottom: 6dp;
+            white-space: nowrap;
+        }
         #im-root .btn--success {
             text-align: center;
             line-height: 20dp;
@@ -172,6 +180,8 @@ class FeedForwardPanel(lf.ui.Panel):
         self._device_card = self._device_label = None
         self._code_copied = False
         self.video_path = ""
+        self.multi_video = False
+        self.video_paths = []
         self.image_dir = ""
         previous = Path.home() / "LingBotMap2_Output"
         self.output_dir = str(previous if previous.is_dir() else Path.home() / "FeedForward_Output")
@@ -345,15 +355,18 @@ class FeedForwardPanel(lf.ui.Panel):
             self._select_tab("Setup")
             self._status_changed("Complete model setup first. Your reconstruction settings are preserved.")
             return
-        source = (self.image_dir if self.use_image_dir else self.video_path).strip()
+        source = self.image_dir.strip() if self.use_image_dir else self._video_source()
         output = self.output_dir.strip()
         if not source or not output:
             self._status_changed("Choose your input and an output folder.", failed=True)
             return
         try:
-            source_path = Path(source).expanduser()
-            if not (source_path.is_dir() if self.use_image_dir else source_path.is_file()):
+            source_paths = [Path(path).expanduser() for path in (source if isinstance(source, tuple) else (source,))]
+            if not all(path.is_dir() if self.use_image_dir else path.is_file() for path in source_paths):
                 self._status_changed("The source folder or video could not be found.", failed=True)
+                return
+            if isinstance(source, tuple) and len({path.resolve() for path in source_paths}) != len(source):
+                self._status_changed("Remove duplicate videos from the sequence.", failed=True)
                 return
 
         except (OSError, ValueError, RuntimeError) as exc:
@@ -371,7 +384,7 @@ class FeedForwardPanel(lf.ui.Panel):
             return
 
         settings = {
-            "input_path": source,
+            "input_path": list(source) if isinstance(source, tuple) else source,
             "input_is_images": self.use_image_dir,
             **self.options,
             "output_dir": output,
@@ -433,8 +446,8 @@ class FeedForwardPanel(lf.ui.Panel):
                         raise InterruptedError()
                 if not active or active[0]:
                     raise RuntimeError("Stop training before starting reconstruction.")
-                if not settings["input_is_images"] and target is None:
-                    duration, native = probe_worker_video(settings["backend"], source_path.resolve())
+                if not settings["input_is_images"] and target is None and isinstance(source, str):
+                    duration, native = probe_worker_video(settings["backend"], source_paths[0].resolve())
                     if duration:
                         self._video_info = (source, duration, native)
                         if required_views(duration, settings["fps"], native) > settings["max_frames"]:
@@ -869,13 +882,67 @@ class FeedForwardPanel(lf.ui.Panel):
         rate = COVERAGE[self.coverage][1]
         return self.custom_fps if rate is None else rate
 
+    def _video_source(self):
+        if self.multi_video:
+            return tuple(self.video_paths)
+        return self.video_path.strip()
+
+    def _draw_video_sequence(self, ui):
+        ui.text_wrapped("Add overlapping clips in the order you want them reconstructed.")
+        if hasattr(lf.ui, "open_slam_capture_files_dialog") and self._button(ui, "Add videos", "clip", full_width=True):
+            selected = lf.ui.open_slam_capture_files_dialog()
+            for path in selected:
+                if Path(path).suffix.lower() in VIDEO_EXTENSIONS and path not in self.video_paths:
+                    self.video_paths.append(path)
+            if any(Path(path).suffix.lower() not in VIDEO_EXTENSIONS for path in selected):
+                self._status_changed("Choose MP4, MOV, MKV or AVI clips.", failed=True)
+        action = None
+        with ui.column():
+            for index, path in enumerate(self.video_paths):
+                ui.push_id(str(index))
+                try:
+                    ui.text_wrapped(f"{index + 1}. {Path(path).name}")
+                    with ui.row() as row:
+                        if index == 0:
+                            row.begin_disabled()
+                        try:
+                            if self._button(row, "Move up", "clip", full_width=True) and index:
+                                action = ("move", index)
+                        finally:
+                            if index == 0:
+                                row.end_disabled()
+                        if self._button(row, "Remove", "clip", full_width=True):
+                            action = ("remove", index)
+                finally:
+                    ui.pop_id()
+        # Keep every row in place until the retained layout has finished drawing.
+        if action:
+            operation, index = action
+            clip = self.video_paths.pop(index)
+            if operation == "move":
+                self.video_paths.insert(index - 1, clip)
+        with ui.column():
+            if not hasattr(lf.ui, "open_slam_capture_files_dialog"):
+                _, path = ui.path_input("Video to add", self.video_path, folder_mode=False)
+                self.video_path = path
+                if self._button(ui, "Add this video", "clip", full_width=True) and path.strip() not in self.video_paths:
+                    if Path(path.strip()).suffix.lower() in VIDEO_EXTENSIONS:
+                        self.video_paths.append(path.strip())
+
+    @staticmethod
+    def _requested_views(duration, fps, native):
+        if isinstance(native, tuple):
+            counts = [required_views(length, fps, rate) for length, rate in native]
+            return sum(counts) if counts and all(count is not None for count in counts) else None
+        return required_views(duration, fps, native)
+
     def _draw_coverage(self, ui):
         labels = [f"{name} ({value:g} FPS)" if value else name for name, value in COVERAGE]
-        source = self.video_path.strip()
+        source = self._video_source()
         path, duration, native = self._video_info
         if self._hardware and source == path and duration:
             for index, (_, rate) in enumerate(COVERAGE):
-                count = required_views(duration, rate or self.custom_fps, native)
+                count = self._requested_views(duration, rate or self.custom_fps, native)
                 if count and memory_warning(self.options, count, self._hardware):
                     labels[index] += " (VRAM risk)"
         changed, index = ui.combo("Camera coverage", self.coverage, labels)
@@ -898,11 +965,21 @@ class FeedForwardPanel(lf.ui.Panel):
         def inspect():
             duration = native = None
             try:
-                path = Path(source).expanduser()
-                if path.is_file():
-                    duration, native = probe_video(path.resolve(), allow_opencv=False)
-                    if not duration:
-                        duration, native = probe_worker_video(key, path.resolve())
+                clips = source if isinstance(source, tuple) else (source,)
+                info = []
+                for clip in clips:
+                    path = Path(clip).expanduser()
+                    length = rate = None
+                    if path.is_file():
+                        length, rate = probe_video(path.resolve(), allow_opencv=False)
+                        if not length:
+                            length, rate = probe_worker_video(key, path.resolve())
+                    info.append((length, rate))
+                if isinstance(source, tuple):
+                    duration = sum(length for length, _ in info) if all(length for length, _ in info) else None
+                    native = tuple(info)
+                else:
+                    duration, native = info[0]
             except (OSError, ValueError, RuntimeError):
                 pass
             self._probe_backend = key
@@ -921,13 +998,13 @@ class FeedForwardPanel(lf.ui.Panel):
 
     def _target_views(self):
         source, duration, native = self._video_info
-        if self.use_image_dir or not source or source != self.video_path.strip():
+        if self.use_image_dir or not source or source != self._video_source():
             return None
-        return required_views(duration, self.fps, native)
+        return self._requested_views(duration, self.fps, native) if duration else None
 
     def _sync_frame_limit(self, spec, *, force=False):
         """Only a new source, FPS or preset can replace a user's manual edit."""
-        source = "" if self.use_image_dir else self.video_path.strip()
+        source = "" if self.use_image_dir else self._video_source()
         context = (self.key, source, self.fps)
         target = self._target_views()
         if not force and self._frame_context == (context, target):
@@ -958,7 +1035,7 @@ class FeedForwardPanel(lf.ui.Panel):
         return min(limit, self._target_views() or limit)
 
     def _memory_key(self):
-        return (self.image_dir if self.use_image_dir else self.video_path, self.use_image_dir,
+        return (self.image_dir if self.use_image_dir else self._video_source(), self.use_image_dir,
                 self._target_views(), self.coverage, self.fps, self.adaptive, self.quality,
                 tuple(self.options.items()), self.refine, self.point_budget, self.write_depth_maps,
                 self.blur_filter, self.blur_threshold, self._hardware)
@@ -966,9 +1043,11 @@ class FeedForwardPanel(lf.ui.Panel):
     def _start_block(self):
         if self._memory_override != self._memory_key():
             self._memory_override = None
-        if not self.use_image_dir and self.video_path.strip():
-            if self._video_info[0] != self.video_path.strip():
+        if not self.use_image_dir and self._video_source():
+            if self._video_info[0] != self._video_source():
                 return "Checking video duration and frame rate..."
+            if self.multi_video and self.options["max_frames"] < len(self.video_paths):
+                return "Allow at least one frame per clip."
             target = self._target_views()
             if target and target > self.options["max_frames"]:
                 return "Frame mismatch. Lower the FPS or raise Maximum frames to match the clip."
@@ -983,15 +1062,15 @@ class FeedForwardPanel(lf.ui.Panel):
 
     def _coverage_preview(self, ui, spec, limit):
         """Offer explicit fixes instead of overwriting a manual limit on redraw."""
-        if self.use_image_dir or not self.video_path.strip() or limit < spec.minimum:
+        if self.use_image_dir or not self._video_source() or limit < spec.minimum:
             return
         if not 0.1 <= self.fps <= 60:
             ui.text_wrapped("Enter a frame rate from 0.1 to 60 FPS.")
             return
         source, duration, native = self._video_info
-        if not duration or source != self.video_path.strip():
+        if not duration or source != self._video_source():
             ui.text_wrapped(
-                "Reading clip information..." if source != self.video_path.strip() else
+                "Reading clip information..." if source != self._video_source() else
                 f"Duration unavailable. Cannot match FPS automatically. Keeping the {limit:,}-frame limit."
             )
             return
@@ -999,9 +1078,12 @@ class FeedForwardPanel(lf.ui.Panel):
             ui.text_colored("Frame limit updated", (1.0, 0.65, 0.2, 1.0))
             ui.text_wrapped(self._frame_notice)
         pool = limit * 3 if self.adaptive else limit
-        rate = sample_rate(self.fps, duration, pool, native)
+        multiple = isinstance(native, tuple)
+        rate = min(self._target_views() or 0, pool) / duration if multiple else sample_rate(self.fps, duration, pool, native)
         views = min(limit, round(duration * rate))
-        if self.adaptive:
+        if multiple:
+            ui.text_wrapped(f"About {views:,} total views across {len(native)} clips before filtering.")
+        elif self.adaptive:
             ui.text_wrapped(f"Adaptive selection samples at {rate:.3g} FPS and keeps up to {views} views.")
         else:
             ui.text_wrapped(f"About {views} views at {rate:.3g} FPS before blur filtering.")
@@ -1017,11 +1099,11 @@ class FeedForwardPanel(lf.ui.Panel):
                 self.options["max_frames"] = target
                 self.auto_frame_count = False
                 self._linked_custom = False
-            rate = matching_fps(duration, limit)
+            rate = matching_fps(duration, limit - len(native) + 1 if multiple else limit)
             if rate is not None and self._button(ui, f"Lower to {rate:g} FPS", full_width=True):
                 self.coverage = len(COVERAGE) - 1
                 self.custom_fps = rate
-        elif native and self.fps > native:
+        elif not multiple and native and self.fps > native:
             ui.text_wrapped(f"Source video averages {native:.3g} FPS. Higher targets cannot add new views.")
 
     def _draw_frame_limit(self, ui, spec):
@@ -1068,7 +1150,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 ui.text_wrapped("Reconstruction is disabled for these settings.")
                 if self._target_views():
                     rate = suggested_rate(self.options, count, MODELS[self.key].minimum,
-                                          self._video_info[1], hardware)
+                                          self._video_info[1], hardware) if not self.multi_video else None
                     if rate and self._button(ui, f"Reduce coverage to {rate:g} FPS", full_width=True):
                         self.coverage = len(COVERAGE) - 1
                         self.custom_fps = rate
@@ -1091,13 +1173,18 @@ class FeedForwardPanel(lf.ui.Panel):
         # Retained UI slots are positional. Each variable-length group owns
         # a permanent column so inserting a row never shifts another section.
         ui.heading("Input and frame extraction")
-        _, kind = ui.combo("Source", int(self.use_image_dir), ["Video", "Image folder"])
-        self.use_image_dir = kind == 1
+        current = 2 if self.use_image_dir else 1 if self.multi_video else 0
+        _, kind = ui.combo("Source", current, ["Video", "Multiple videos", "Image folder"])
+        self.multi_video = kind == 1
+        self.use_image_dir = kind == 2
         with ui.column():
             if self.use_image_dir:
                 _, self.image_dir = ui.path_input("Image folder", self.image_dir, folder_mode=True)
             else:
-                _, self.video_path = ui.path_input("Video file", self.video_path, folder_mode=False)
+                if self.multi_video:
+                    self._draw_video_sequence(ui)
+                else:
+                    _, self.video_path = ui.path_input("Video file", self.video_path, folder_mode=False)
                 self._draw_coverage(ui)
         _, selection = ui.combo("Frame selection", int(self.adaptive), ["Fixed interval", "Adaptive"])
         self.adaptive = selection == 1
@@ -1428,7 +1515,7 @@ class FeedForwardPanel(lf.ui.Panel):
         if state.get("repair"):
             ui.text_wrapped("A cached file failed validation. Retry to replace it.")
         if ready and spec.method == "Iterative":
-            ui.text_wrapped("Next, choose a video or image folder in Reconstruct.")
+            ui.text_wrapped("Next, choose Video, Multiple videos or Image folder in Reconstruct.")
         next_step = f"Choose input for {spec.name}" if spec.method == "Iterative" else "Go to Reconstruct"
         if ready and self._setup_button(ui, next_step, "success"):
             self._select_tab("Reconstruct")

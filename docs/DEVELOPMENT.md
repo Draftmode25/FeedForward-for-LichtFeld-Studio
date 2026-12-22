@@ -150,8 +150,9 @@ installer.install_dependencies(cancel, print, spec.key,
 ```
 
 For repeat offline runs use the existing reviewed installation and skip
-the installer. Initialize cancel = threading.Event() in each new session. Update the paths below. For a video set input_is_images
-to False. Use the original release environment per model, never a combined
+the installer. Initialize cancel = threading.Event() in each new session. Update the paths below.
+For video, set `input_is_images=False` and pass a single path or an ordered
+list of video paths in `input_path` for one reconstruction. Use the original release environment per model, never a combined
 redistribution of these runtimes.
 
 ```python

@@ -3,7 +3,7 @@
 **Go from handheld video to a 3D reconstruction in minutes.** FeedForward
 estimates where the camera was for each frame, builds a point cloud and
 exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
-Studio. Start with a video or ordered photos.
+Studio. Start with one video, multiple overlapping clips of the same scene or ordered photos.
 
 | Example | Model | Input views | Reconstruction and export |
 | --- | --- | ---: | ---: |
@@ -20,7 +20,7 @@ street test, LoopMap inference dropped from 53.11 seconds in FeedForward 1.0.0
 to 20.97 seconds in 1.1.0. See the
 [benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
-**Version 1.2.1**. See the [installation and model setup guide](SETUP.md)
+**Version 1.2.2**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting. [Check system requirements](#system-requirements)
 before downloading a model.
 
@@ -171,7 +171,7 @@ for platform limits, experimental devices and setup details.
    ```
 
 2. Load **Feed Forward**, select a backend in **Reconstruct**, then choose
-   a video or image folder and output parent. Start with **Balanced**.
+   **Video**, **Multiple videos** or **Image folder** and an output folder. Start with **Balanced**.
 3. Acknowledge LingBot 2 restrictions in **Setup** before first use.
    For either LingBot model, **Extract, Reconstruct & Load** installs missing
    packages and fetches the public checkpoint automatically. For LoopMap or

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.2 (2026-12-22)
+
+### Multiple videos in one reconstruction
+
+- Select **Reconstruct > Source > Multiple videos** to combine overlapping
+  clips of one location into a single COLMAP dataset.
+- Use **Add videos**, **Move up** and **Remove** to arrange clips in capture
+  order. Each row has aligned controls, with **Move up** disabled on the first clip.
+- FeedForward samples each clip at the selected FPS where the source allows,
+  shares the frame limit across clips and estimates VRAM for the combined sequence.
+- Reordering clips or changing a source file triggers a fresh reconstruction.
+
 ## 1.2.1 (2026-12-21)
 
 ### PyTorch installation

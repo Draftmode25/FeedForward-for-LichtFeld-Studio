@@ -30,11 +30,13 @@ def signature(s):
     for key in ("input_path", "checkpoint", "config", "mask_dir"):
         if not s.get(key):
             continue
-        p = Path(s[key]).expanduser()
-        items = sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXTENSIONS) if p.is_dir() else [p]
-        for item in items:
-            stat = item.stat()
-            files.append((str(item.resolve()), stat.st_size, stat.st_mtime_ns))
+        values = s[key] if key == "input_path" and isinstance(s[key], list) else [s[key]]
+        for value in values:
+            p = Path(value).expanduser()
+            items = sorted(f for f in p.iterdir() if f.suffix.lower() in IMAGE_EXTENSIONS) if p.is_dir() else [p]
+            for item in items:
+                stat = item.stat()
+                files.append((str(item.resolve()), stat.st_size, stat.st_mtime_ns))
     spec = MODELS[s["backend"]]
     payload = [
         {k: v for k, v in s.items() if k not in ("output_dir", "offline", "fresh")},
@@ -173,11 +175,14 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
     validate(settings)
     spec = MODELS[settings["backend"]]
     require_ack(spec)
-    source = Path(settings["input_path"]).expanduser()
+    source = settings["input_path"]
+    first = Path(source[0] if isinstance(source, list) else source).expanduser()
     parent = Path(settings["output_dir"]).expanduser().resolve()
     parent.mkdir(parents=True, exist_ok=True)
     fingerprint = signature(settings)
-    name = source.name if settings["input_is_images"] else source.stem
+    name = first.name if settings["input_is_images"] else first.stem
+    if isinstance(source, list):
+        name += f"_combined_{len(source)}_clips"
     output = destination(parent, name, fingerprint, settings.get("fresh", False), cancel)
     if output.exists():
         progress(0.99, "Opening matching reconstruction")

@@ -73,7 +73,7 @@ to **Feed-forward** to choose LingBot-Map 1.0, LingBot-Map 2.0 or VGGT-Omega.
 The active method and last model for each method are saved between sessions.
 Choosing a model does not grant access or automatically install both models.
 
-**LoopMap takes a video or an image sequence directly.** Its trained
+**LoopMap accepts one video, multiple clips or an image sequence.** Its trained
 checkpoint includes its own VGGT-Omega-based network. The underlying
 network cannot be replaced by another model from the dropdown. You do not need to install
 VGGT-Omega, run LingBot first or supply a COLMAP reconstruction.
@@ -269,15 +269,17 @@ For LoopMap, open **Advanced model settings** and leave **Memory-efficient infer
 and **Offload to system RAM** enabled. Adaptive stopping can end the run
 before the maximum number of passes.
 
-Choose video or ordered photos and an output parent. Aim for sharp,
-overlapping views with some sideways motion. Landscape capture works best
+Choose **Video**, **Multiple videos** or **Image folder** and an output folder.
+For multiple clips, use **Add videos** and **Move up** to arrange overlapping
+views of the same scene in capture order for one COLMAP dataset. Landscape capture works best
 with LingBot 2's landscape center crop. The plugin keeps the oriented
 training dimensions. Standard RGB JPEGs without rotation are copied intact.
 Other images become high-quality JPEGs. Use one aspect ratio for LoopMap.
 
 ### Camera coverage
 
-For video, **Camera coverage** sets the requested sampling rate. It works
+For video, **Camera coverage** sets the sampling rate for each clip, with
+one frame limit across the whole sequence. It works
 independently of **Model quality**, which controls model-specific settings.
 Image folders keep their existing frame selection controls.
 
