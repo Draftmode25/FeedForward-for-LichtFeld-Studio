@@ -26,8 +26,8 @@ before downloading a model.
 
 ## From video to Gaussian splat
 
-Follow the red camera path as the COLMAP point cloud builds up, then fly
-through the trained splat in LichtFeld Studio. Each 22-second demo replays
+The following examples show the camera path as the COLMAP point cloud builds up and then showcases 
+the trained splat in LichtFeld Studio. Each 22-second demo replays
 the finished reconstruction in capture order.
 
 ### Office library · VGGT-Omega
