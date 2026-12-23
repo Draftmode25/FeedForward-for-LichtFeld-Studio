@@ -36,3 +36,15 @@ terms and the Acceptable Use Policy. Keep this notice with the video, COLMAP
 dataset, PLY and LichtFeld project. See the full agreements in LICENSES.
 Person detection was restricted to bottom views during reconstruction.
 Manual exclusions and privacy redaction are separate publication steps.
+
+Original masked reconstruction edition
+The Street-360-Original-Masked project and PLY are the original training
+result. LichtFeld trained on 180 unblurred views with Ignore masks.
+Masks can miss people. The 3D model is not anonymized. Do not use it to
+identify people. The project thumbnail is redacted and local paths were
+changed for distribution. The project does not include the source photos.
+The companion COLMAP archive keeps the blurred public JPEGs, additional
+exclusions, redacted seed cloud and the original camera poses. It does
+not reproduce the private training input. Extract Street-360-COLMAP and
+relink it if prompted. The earlier unsuffixed project and PLY were trained
+on the redacted images and remain separately available.

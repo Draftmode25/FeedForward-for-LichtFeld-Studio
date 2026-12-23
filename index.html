@@ -112,15 +112,19 @@ summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 <small>EXAMPLE 04 &nbsp; / &nbsp; LOOPMAP + PP-HUMANSEG</small>
 <h2>Street 360</h2>
 <p>A handheld 360 walk through a cobbled street and covered passage. Each of the 20 sampled panoramas produced six side views, two top views and one bottom view. Reconstruction and export took 82 seconds on an RTX 4070 Ti SUPER.</p>
+<video controls muted playsinline preload="none" aria-label="Street 360 reconstruction and Gaussian splat fly-through" src="Street-360/widescreen.mp4" poster="Street-360/wide-poster.jpg"></video>
+<details><summary>Watch the stitched 360 source video</summary>
 <figure><video style="aspect-ratio:2/1" controls muted playsinline preload="none" poster="Street-360/poster.jpg" src="Street-360/preview.mp4"></video>
 <figcaption>Silent equirectangular preview with privacy blur. The downloadable 4K clip has no audio stream.</figcaption></figure>
+</details>
 <div class="links" style="margin-top:1.2em">
 <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-muted.mp4">4K video (193 MB)</a>
-<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.licht">LichtFeld project (683 MB)</a>
-<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.ply">Splat PLY (496 MB)</a>
-<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-with-notices.zip">COLMAP dataset (169 MB)</a>
-<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.sha256">Checksums</a></div>
-<p>PP-HumanSeg ran only on bottom views. Additional manual exclusions and privacy blur were separate steps. The public splat used the original camera estimates with 180 redacted training images and masked depths. MRNF training ran for 12,000 iterations with two million Gaussians.</p>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked.licht">LichtFeld project (728 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked.ply">Splat PLY (496 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked-COLMAP.zip">COLMAP dataset (169 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked.sha256">Checksums</a></div>
+<p>The <strong>Original-Masked</strong> project and PLY contain the original splat trained on unblurred images. PP-HumanSeg ran on bottom views and manual masks excluded additional regions. The 3D scene may still show people. The video and all 180 downloadable COLMAP photos retain privacy blur.</p>
+<p>MRNF training ran for 12,000 iterations with two million Gaussians. Extract the ZIP and relink the project to <code>Street-360-COLMAP</code> if prompted. Training again with the public photos will yield a different result.</p>
 <p><strong>Noncommercial research only.</strong> Read the <a href="Street-360/MODEL_USAGE_NOTICE.txt">model and footage notice</a>, <a href="https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE">FAIR terms and policy</a> and <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/main/SETUP.md#street-360-example">training settings</a>. Keep the notice with each download.</p>
 </section>
 </main>
