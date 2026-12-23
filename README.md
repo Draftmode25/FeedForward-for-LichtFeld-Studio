@@ -54,9 +54,7 @@ https://github.com/user-attachments/assets/3fbdb879-8189-42a5-bda7-996551f5b6b8
 
 ### Street 360 · LoopMap
 
-[![Watch the Street 360 fly-through. A sphere follows the camera path through the reconstructed street.](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Street-360/wide-poster.jpg)](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street-360)
-
-[Watch the 22-second Street 360 demo](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Street-360/widescreen.mp4)
+https://github.com/user-attachments/assets/b0c4b814-0c23-45eb-a4d2-86e8bd324755
 
 ## Examples
 
