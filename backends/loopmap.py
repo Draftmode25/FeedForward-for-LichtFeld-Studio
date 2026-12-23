@@ -5,6 +5,7 @@
 
 import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from ..compute import namespace
@@ -54,6 +55,48 @@ def _memory_options(settings, memory_type):
     )
 
 
+@contextmanager
+def _pass_progress(mapper, steps, count, cancel, progress):
+    """Observe the pinned PyTorch model's pass boundaries without splitting its adaptive loop."""
+    model = getattr(mapper, "model", None)
+    refine = getattr(model, "refine_latent_once", None)
+    decode = getattr(model, "decode_refinement", None)
+    if not callable(refine) or not callable(decode):
+        # MLX and other implementations may expose only the outer loop.
+        yield
+        return
+    current = 0
+
+    def refine_pass(*args, **kwargs):
+        nonlocal current
+        if cancel.is_set():
+            raise InterruptedError()
+        current += 1
+        progress(0.35 + 0.40 * (current - 1) / steps,
+                 f"LoopMap pass {current} of up to {steps} on {count:,} views")
+        return refine(*args, **kwargs)
+
+    def decode_pass(*args, **kwargs):
+        if cancel.is_set():
+            raise InterruptedError()
+        progress(0.76, f"LoopMap decoding cameras and depth after pass {current}")
+        return decode(*args, **kwargs)
+
+    # Only this worker's mapper instance is instrumented. Restore even on cancellation.
+    previous = {}
+    try:
+        for name, wrapper in (("refine_latent_once", refine_pass), ("decode_refinement", decode_pass)):
+            previous[name] = vars(model).get(name)
+            setattr(model, name, wrapper)
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                vars(model).pop(name, None)
+            else:
+                setattr(model, name, value)
+
+
 def reconstruct(frames, settings, cancel, progress):
     target = settings["_target"]
     if target == "cuda":
@@ -74,6 +117,7 @@ def reconstruct(frames, settings, cancel, progress):
     mode = accel.preset if accel else "off"
     engine = "mlx" if target == "mlx" else (accel.backend if accel else "pytorch")
     label = f"{target} / {engine} ({mode})"
+    progress(0.27, f"LoopMap preparing {len(frames):,} input views")
     sequence = load_image_sequence(frames, long_side=settings["resolution"])
     if cancel.is_set():
         raise InterruptedError()
@@ -83,8 +127,8 @@ def reconstruct(frames, settings, cancel, progress):
         if settings["adaptive_stop"]
         else False
     )
-    progress(0.32, f"LoopMap {label}: refining {len(frames)} views, up to {steps} passes")
-    with torch.inference_mode():
+    progress(0.32, f"LoopMap {label}: processing {len(frames):,} views, up to {steps} passes")
+    with torch.inference_mode(), _pass_progress(mapper, steps, len(frames), cancel, progress):
         run = mapper.loop(sequence.images, max_steps=steps, adaptive_stopping=stop)
     result = run.stop_result
     if result is None:

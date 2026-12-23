@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.3.0 (2026-12-23)
+
+### 360 video reconstruction
+
+- Combine one or more stitched 2:1 equirectangular clips of one location
+  into a single COLMAP dataset. The source picker warns about aspect
+  ratios and groups Single video, Multiple videos, 360 videos and Image
+  folder with consistent file pickers.
+- Choose Fast (4 side, 1 top, 1 bottom), Balanced (6, 1, 1) or Detailed
+  (8, 1, 1). Custom supports 2 to 24 side views and 0 to 6 each for
+  top and bottom, with adjustable side field of view, pitch and image size.
+  The panel shows the breakdown, total views per frame and image budget.
+- 360 coverage has independent 1, 2, 3 and 4 FPS presets and Custom.
+  Frame limits apply to source panoramas. The exporter records the clip,
+  frame and camera in each filename. The comparison tool understands these names.
+- Constrain 360 rig defaults on. It fits a shared center and rotation per
+  frame, applies known intrinsics and checks overlapping side depths to
+  reduce doubled surfaces. Diagnostics are saved in `feedforward.json`.
+  Turn the constraint off to keep the model's independent poses.
+
+### Automatic masking
+
+- Masking starts enabled and expanded for 360 videos. Switching to another
+  source disables and collapses it. Manual overrides remain available.
+- Choose Lightweight (PP-HumanSeg INT8 BQ), Balanced (PP-HumanSeg FP32)
+  or Detailed (SAM 2.1 Tiny with PP-HumanSeg prompts). Find licenses,
+  downloads and confirmed removal under **Setup > Method > Masking**.
+  CPU workers exit before reconstruction. No model files ship in the ZIP.
+- Preview a sample, expand detected regions, smooth one-frame gaps or limit
+  detection to bottom cameras. Detections project into overlapping side
+  views. There is no fixed circular cutout. Manual exclusions still work.
+- Filter seed points, saved depths and training with per-image masks.
+  **Open Dataset** can create a masked copy and rebuild the cloud from
+  saved depth. Training masks do not anonymize photos or videos.
+
+### Memory, diagnostics and examples
+
+- **360 video can exhaust VRAM much sooner than single-lens video.**
+  Balanced produces eight images per sample. Try 1 FPS first. Risk labels,
+  lower-FPS suggestions and the manual override use the expanded view count.
+- Added system RAM readings, Windows commit warnings, estimated LoopMap
+  offload RAM, sampled system peaks and CPU allocation failure guidance.
+  LoopMap reports PyTorch refinement passes and time since the last update.
+- Added a Street 360 research example with a silent, privacy-blurred clip,
+  a redacted COLMAP dataset, a 12,000-iteration LichtFeld project and a
+  trained PLY. Noncommercial research only under the applicable Meta terms.
+- Tested on Windows with an RTX 4070 Ti SUPER. Apple Silicon, AMD GPU and
+  Linux paths were not hardware-tested for this release and may fail.
+  Keep backups and check masks, poses and scene scale before relying on results.
+
 ## 1.2.2 (2026-12-22)
 
 ### Multiple videos in one reconstruction

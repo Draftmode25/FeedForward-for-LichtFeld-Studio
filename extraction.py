@@ -95,7 +95,7 @@ def _positive(raw) -> float | None:
         return None
 
 
-def probe_video(video: Path, *, allow_opencv=True) -> tuple[float | None, float | None]:
+def probe_video(video: Path, *, allow_opencv=True, dimensions=None) -> tuple[float | None, float | None]:
     """Read duration and native average FPS. The host never imports OpenCV."""
     ffprobe = shutil.which("ffprobe")
     if ffprobe:
@@ -108,7 +108,7 @@ def probe_video(video: Path, *, allow_opencv=True) -> tuple[float | None, float 
                     "-select_streams",
                     "v:0",
                     "-show_entries",
-                    "stream=duration,avg_frame_rate:format=duration",
+                    "stream=duration,avg_frame_rate,width,height:format=duration",
                     "-of",
                     "json",
                     str(video),
@@ -121,6 +121,8 @@ def probe_video(video: Path, *, allow_opencv=True) -> tuple[float | None, float 
             )
             info = json.loads(result.stdout)
             stream = (info.get("streams") or [{}])[0]
+            if dimensions is not None and stream.get("width") and stream.get("height"):
+                dimensions[:] = [stream["width"], stream["height"]]
             duration = _positive(stream.get("duration")) or _positive(info.get("format", {}).get("duration"))
             if duration:
                 return duration, _positive(stream.get("avg_frame_rate"))
@@ -133,6 +135,8 @@ def probe_video(video: Path, *, allow_opencv=True) -> tuple[float | None, float 
         return None, None
     capture = cv2.VideoCapture(str(video))
     try:
+        if dimensions is not None:
+            dimensions[:] = [int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))]
         fps = _positive(capture.get(cv2.CAP_PROP_FPS))
         count = _positive(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         return (count / fps if count and fps else None), fps
@@ -149,6 +153,8 @@ def sample_rate(fps: float, duration: float | None, limit: int, source_fps=None)
 def _evenly_spaced(paths: list[Path], limit: int) -> list[Path]:
     if len(paths) <= limit:
         return paths
+    if limit == 1:
+        return paths[:1]
     last = len(paths) - 1
     return [paths[round(index * last / (limit - 1))] for index in range(limit)]
 
@@ -321,6 +327,7 @@ def extract_frames(
     minimum=8,
     adaptive=False,
     source_ids=None,
+    clip_indices=None,
 ) -> list[Path]:
     """Write sorted frame_000001.jpg files and return their paths."""
     if not 0.1 <= fps <= 60.0:
@@ -404,6 +411,8 @@ def extract_frames(
         frame_paths: list[Path] = []
         for i, candidate in enumerate(kept, 1):
             _cancelled(cancel)
+            if clip_indices is not None:
+                clip_indices.append(int(candidate.parent.name) if multiple else 1)
             destination = output / f"frame_{i:06d}.jpg"
             shutil.move(str(candidate), str(destination))
             frame_paths.append(destination)
@@ -449,7 +458,7 @@ def _extract_video_sequence(sources, temporary, fps, pool, identifiers, cancel, 
         if not paths:
             raise ValueError(f"No frames decoded from clip {index}: {source.name}")
         # Some decoders return an extra frame at a rounding boundary.
-        selected = [0] if limit == 1 else _evenly_spaced(list(range(len(paths))), limit)
+        selected = _evenly_spaced(list(range(len(paths))), limit)
         candidates.extend(paths[i] for i in selected)
         identifiers.extend(f"clip{index}:{ids[i]}" for i in selected)
     return candidates
@@ -497,6 +506,8 @@ def adaptive_selection(paths, limit, minimum, cancel, progress):
         if i % 20 == 0:
             progress(0.18 + 0.02 * i / len(paths), f"Scoring motion and sharpness {i + 1}/{len(paths)}")
     count = min(limit, len(paths), max(minimum, 1 + int(np.ceil(sum(distances)))))
+    if count == 1:
+        return paths[:1]
     cumulative = np.cumsum(np.asarray(distances) + 0.08)
     selected = [0]
     for i in range(1, count - 1):

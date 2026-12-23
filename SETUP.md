@@ -73,7 +73,7 @@ to **Feed-forward** to choose LingBot-Map 1.0, LingBot-Map 2.0 or VGGT-Omega.
 The active method and last model for each method are saved between sessions.
 Choosing a model does not grant access or automatically install both models.
 
-**LoopMap accepts one video, multiple clips or an image sequence.** Its trained
+**LoopMap accepts one or more regular or stitched 360 videos, or an image sequence.** Its trained
 checkpoint includes its own VGGT-Omega-based network. The underlying
 network cannot be replaced by another model from the dropdown. You do not need to install
 VGGT-Omega, run LingBot first or supply a COLMAP reconstruction.
@@ -269,12 +269,95 @@ For LoopMap, open **Advanced model settings** and leave **Memory-efficient infer
 and **Offload to system RAM** enabled. Adaptive stopping can end the run
 before the maximum number of passes.
 
-Choose **Video**, **Multiple videos** or **Image folder** and an output folder.
+Choose **Single video**, **Multiple videos**, **360 videos** or **Image folder** and an output folder.
+Use **Select video** or **Select image folder** for a single source. Use
+**Replace** to change the selection or **Remove** to clear it.
 For multiple clips, use **Add videos** and **Move up** to arrange overlapping
 views of the same scene in capture order for one COLMAP dataset. Landscape capture works best
 with LingBot 2's landscape center crop. The plugin keeps the oriented
 training dimensions. Standard RGB JPEGs without rotation are copied intact.
 Other images become high-quality JPEGs. Use one aspect ratio for LoopMap.
+
+### 360 video
+
+Choose **360 videos** and use **Add videos** for one or more stitched
+equirectangular clips of the same location. The panel warns about dimensions
+other than 2:1. Check the projection before continuing. Raw dual-fisheye
+footage needs stitching in the camera software first.
+
+**360 footage can exhaust GPU memory faster than single-lens video.**
+At the same sampling rate, a standard video produces one image per frame.
+Each 360 panorama produces as many images as the combined number of side,
+top and bottom cameras. VRAM does not necessarily grow linearly with that
+count. Start with a short clip at 1 FPS. **Maximum processed frames** counts
+source panoramas. Blur filtering and adaptive selection run before splitting.
+With the defaults, 20 seconds at 2 FPS produces up to 40 panoramas and
+320 training images. Dense (3 FPS) raises this to 60 panoramas and 480
+training images. Check the projected image count and memory warning
+before running. Moving through the scene gives the model more information
+about depth than rotating in place.
+
+Choose a **360 extraction** preset to control the number and size of the
+views generated from each panorama. The panel shows the live total and
+breakdown for every preset. The three named presets use level side cameras
+and one view straight up and one straight down, both with a 110° field of view.
+
+| Preset | Side | Top | Bottom | Total | Side yaw step | Side FOV | Size per view |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fast | 4 | 1 | 1 | 6 | 90° | 110° | 384 x 384 |
+| Balanced (default) | 6 | 1 | 1 | 8 | 60° | 90° | 512 x 512 |
+| Detailed | 8 | 1 | 1 | 10 | 45° | 90° | 768 x 768 |
+
+**Custom** starts with the selected preset and shows the six controls below.
+Your edits are remembered when you switch back to Custom during the same
+session. **Camera coverage** (FPS), **Model quality** and **Constrain 360 rig**
+stay independent. Larger views take more disk space. The model's inference
+resolution still depends on its own settings.
+
+| Setting | Default | Range |
+| --- | ---: | --- |
+| Side views | 6 | 2 to 24, evenly spaced in yaw |
+| Top views | 1 | 0 to 6 |
+| Bottom views | 1 | 0 to 6 |
+| Side FOV (degrees) | 90 | 10 to 170 |
+| Side pitch (degrees) | 0 | -90 to 90, positive looks up |
+| View size (px) | 512 | 64 to 2048, square |
+
+Set either end to zero to skip it. A single camera points vertically.
+Two or more cameras at an end use evenly spaced yaw angles and a pitch of
++60° or -60° so their views overlap without repeating the same direction.
+All top and bottom cameras use a 110° FOV. For six total views, choose
+four side, one top and one bottom with a 110° side FOV. Six sides and no
+vertical views also gives six, but leaves the ground and sky incomplete.
+Bottom-only masking needs at least one bottom view.
+
+Use a field of view wider than the yaw step (60 degrees by default) to
+keep adjacent views overlapping. Narrow fields of view or steep side pitches
+in Custom can leave gaps. Each filename identifies the clip, retained frame within the clip
+and view, for example `video_001_frame_000001_view_01.jpg`. The first view
+faces the panorama center at the selected pitch. Side views turn right in sequence,
+followed by the top views and then the bottom views. Balanced uses view 07
+for the sky and 08 for the ground. All clips contribute to one COLMAP dataset.
+
+**Constrain 360 rig** is on by default. It shares a center across each
+frame's views, enforces their relative rotations and uses each camera's
+known focal length and principal point. Turn it off to keep independent
+camera estimates while still extracting all views. This runs after inference and any
+pose refinement. The exporter uses the corrected cameras to unproject the
+predicted camera-Z depths. When multiple overlapping side views agree,
+FeedForward rescales sky and ground depths for that frame to reduce
+duplicate floors and walls. This requires the rig constraint. The
+`pole_depth_alignment` report in `feedforward.json` records the scales.
+Stitching errors or inconsistent depth predictions
+can still cause artifacts. Textureless sky, tripod occlusions and moving
+objects can also lead to unreliable depth. Consider exclusion masks if needed.
+
+In either mode, `feedforward.json` lists the camera layout and intrinsics in
+`rig.cameras` and records the original predictions' deviations
+under `rig.before_correction`. Each frame has RMS center spread in reconstruction
+units, RMS rotation error in degrees and per-view differences from the known
+intrinsics in pixels (fx, fy, cx, cy). The report uses OpenCV pixel centers.
+COLMAP uses a half-pixel offset for the principal point.
 
 ### Camera coverage
 
@@ -283,13 +366,17 @@ one frame limit across the whole sequence. It works
 independently of **Model quality**, which controls model-specific settings.
 Image folders keep their existing frame selection controls.
 
-| Coverage | Target | Suggested use |
-| --- | ---: | --- |
-| Low | 3 FPS | Slow movement with lots of overlap |
-| Medium | 10 FPS | Default for walking through a room |
-| Dense | 20 FPS | Faster motion, close surfaces and turns |
-| Ultra detailed | 24 FPS | Short, quick passes recorded at 24 FPS or higher |
-| Custom | 0.1 to 60 FPS | Enter your own rate in **Frames per second** |
+| Coverage | Regular video | 360 videos | Suggested use |
+| --- | ---: | ---: | --- |
+| Low | 3 FPS | 1 FPS | Slow movement with lots of overlap |
+| Medium | 10 FPS | 2 FPS | Default for walking through a room |
+| Dense | 20 FPS | 3 FPS | Faster motion, close surfaces and turns |
+| Ultra detailed | 24 FPS | 4 FPS | Short, quick passes with sufficient memory |
+| Custom | 0.1 to 60 FPS | 0.1 to 60 FPS | Enter your own rate in **Frames per second** |
+
+Regular and 360 videos keep separate coverage settings during the session.
+For sped-up clips, FPS refers to the exported video timeline. Check overlap
+between sampled frames, especially around turns.
 
 **Automatic frame limits.** FeedForward reads the duration and average
 source FPS with FFprobe or the installed worker's OpenCV. It multiplies
@@ -301,7 +388,7 @@ Check the clip length and set a manual limit in that case.
 When the current budget is too small, FeedForward shows a notice and
 uses the next frame budget that fits. It keeps the model settings intact.
 If no preset fits, **Maximum processed frames** changes to **Custom** with
-the required count. Here is how LoopMap on Balanced handles a 30 FPS source.
+the required count. Here is how LoopMap on Balanced handles regular 30 FPS video.
 
 | Clip | Requested coverage | Requested views | Frame limit |
 | --- | --- | ---: | --- |
@@ -331,6 +418,25 @@ With **Skip blurry frames** enabled, images below **Min. sharpness score**
 are skipped. The default is 50. This is Laplacian variance, an edge detail
 score that can exceed 100. Lower it if smooth surfaces lose too many views.
 
+### System RAM and progress
+
+FeedForward displays available physical system RAM before and during
+reconstruction on Windows and Linux where supported. It refreshes about
+once per second while the panel is open. The advisory warning appears
+below 10% available RAM, with a threshold between 2 and 4 GiB. This is
+a system-wide reading. It does not cancel a run. LoopMap can move work
+to system RAM, so check both RAM and VRAM. Windows also shows committed
+memory and its limit. A CPU allocator failure can occur even with free
+VRAM. Close other applications, check page file space and try fewer
+views or Fast quality. LoopMap offload estimates are rough. Completed
+jobs record sampled system-wide peaks where available.
+
+On the supported PyTorch path, LoopMap reports input preparation, each
+refinement pass and camera/depth decoding. Adaptive stopping can finish
+early. Progress percentages mark stages, not estimated time remaining.
+After ten seconds without a progress event, the panel shows how long
+it has been since the last update. Some backends only report whole stages.
+
 ### VRAM warnings
 
 The panel checks total and free NVIDIA memory. It estimates memory for
@@ -341,7 +447,9 @@ is disabled when the estimate reaches 90% of available memory. This is a
 precaution. Actual memory use depends on the model, scene and other GPU work.
 
 Where possible, **Reduce coverage** suggests a lower custom FPS that fits
-the estimate. You can also try **Fast** or a shorter clip. Close other GPU applications
+the estimate. It accounts for each clip's native frame rate and duration.
+For **360 videos**, the VRAM checks and FPS suggestion count every projected
+view per frame. You can also try **Fast** or a shorter clip. Close other GPU applications
 and use **Recheck VRAM** to refresh the reading. If memory cannot be verified
 or several NVIDIA GPUs are detected, confirm the risk manually. The estimate
 does not apply to explicitly selected CPU or non-NVIDIA LoopMap devices.
@@ -427,6 +535,92 @@ accelerators. CPU runs without weight quantization. CPU and Apple unified
 memory paths skip redundant host offload. The manifest records the actual
 device and engine. Unavailable peak-memory counters are null.
 
+## Automatic masking
+
+Install the selected backend's worker first. In **Reconstruct**, find
+**Automatic masking** below **Skip blurry frames**. Selecting **360 videos**
+enables and expands masking. Switching to single
+video, multiple videos or an image folder disables and collapses masking.
+You can change either setting until you switch sources again.
+In **Setup**, choose **Masking** from the **Method** menu to review model
+licenses, download a preset or remove it. The same preset selection
+appears under **Automatic masking**. If the model is missing, use
+**Set up masking** or disable masking for the run.
+Switching presets does not initiate a download. Turn off
+**Cached weights only** for the initial download. No account is required
+for these masking files. Reconstruction permissions remain separate.
+
+**Lightweight** uses quantized PP-HumanSeg (1.73 MB). **Balanced** uses
+the full version (6.16 MB). **Detailed** uses that detector to supply
+boxes for SAM 2.1 Tiny (155.91 MB). Detailed runs more slowly and can
+still miss people the detector missed. Its separate runtime brought the
+test installation to about 275 MB before package caches. Disk use varies.
+
+For a 360 walk, try **Balanced** and **Detect only in bottom views**.
+The detector runs on every bottom view. Its masks extend into overlapping
+side cameras. This can reduce false detections on walls but miss bystanders
+or the operator when the camera tilts. Turn it off for side detection.
+Top cameras skip person detection. For a horizontal-only dataset, leave
+bottom-only detection off. Review the masks before training.
+
+New runs exclude detected people without a fixed circular cutout. To
+recover depths excluded by an older mask, start with an unmasked dataset
+with saved depths or reconstruct again from the original footage.
+Expansion grows boundaries by the chosen number of pixels. Temporal
+smoothing fills video gaps where the same view in both neighboring frames
+agrees. It stops at clip boundaries.
+
+**Preview masks** shows a sample with red exclusions from the automatic
+settings. It uses the middle of the first video, the first image or a
+middle frame group from a saved dataset. Check for missed people, thin
+sticks and false detections on buildings. Manual and existing masks are
+combined during processing. Masks leave training photos unchanged and
+cannot recover surfaces hidden in every view.
+
+The masking worker uses CPU memory and exits automatically before
+reconstruction. **Remove selected model from disk** asks for confirmation
+and deletes only that preset, including its own runtime if present.
+Other presets, package manager caches and datasets are separate.
+
+FeedForward estimates poses from the original images. It filters exported
+seed points and depths and writes training masks to `masks/<image stem>.png`.
+Black means ignore and white means keep. This is the reverse of the manual
+**Exclusion masks** input. When opening through FeedForward, check that
+LichtFeld has **Ignore** selected with mask inversion off.
+
+For an existing reconstruction, choose the original FeedForward dataset in
+**Open Dataset**, open **Automatic masking** and click **Create masked copy**.
+This needs space for another dataset beside the original. The copy reuses
+the saved cameras. With saved depth it rebuilds the seed cloud, otherwise
+the original seed points remain. Train the new dataset separately. Existing
+trained splats and project files are unchanged.
+
+### Street 360 example
+
+The [research example](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street-360)
+starts with a 20-second, 3840 x 1920 stitched video at 25 FPS. We sampled
+one panorama per second at fixed intervals. Custom extraction used six level
+side views at 90° FOV, two top views and one bottom view, all 512 x 512.
+The 20 panoramas produced 180 training images. The rig constraint was on.
+LoopMap ran eight passes at 512 with balanced acceleration, CPU offload
+and a 350,000-point budget on an RTX 4070 Ti SUPER.
+
+PP-HumanSeg FP32 ran on the 20 bottom images with temporal smoothing and
+14 px expansion. Manual exclusions covered missed regions, including the
+camera operator in side views. Privacy editing was separate. The downloadable
+video has no audio stream and uses baked-in blur. The public dataset reuses
+the original reconstruction's poses and depths with reprojected redacted
+photos, extra exclusions and a rebuilt seed cloud. Reconstructing the
+blurred video can yield different poses and depth estimates.
+
+The public splat was trained on those redacted images in LichtFeld Studio
+0.5.5-dev (a323c6c48), using MRNF with a 0.4 step multiplier, 12,000
+iterations, a two-million-Gaussian cap, Ignore masks, full image resolution
+and SSI-depth supervision. Extract the COLMAP ZIP beside the project and
+relink the dataset folder if prompted. Review the
+[Street 360 notice](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-NOTICE.txt)
+and the included FAIR agreement before use. Noncommercial research only.
+
 ## Geometry and training
 
 **Auto-level cameras** under **COLMAP export and training** rotates cameras and points together. **COLMAP pose
@@ -437,7 +631,8 @@ solution leave the original poses intact. This is separate from LoopMap.
 **Depth confidence** and **Exclusion masks** affect points and training
 depths. Confidence scales differ between models. For sky or moving objects
 supply full-resolution grayscale PNG masks named after the selected output
-frames, starting with `frame_000001.png`. White excludes pixels. There is
+frames, starting with `frame_000001.png` or, for 360 video, one PNG per
+projected view such as `video_001_frame_000001_view_01.png`. White excludes pixels. There is
 no automatic sky detector.
 
 **Minimum supporting views** tests up to four temporal neighbors. Try 1

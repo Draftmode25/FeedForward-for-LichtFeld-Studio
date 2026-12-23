@@ -37,10 +37,12 @@ def check(key, refine):
 
 def main():
     bootstrap()
-    if sys.argv[1:2] == ["probe"]:
+    if sys.argv[1:2] in (["probe"], ["probe-size"]):
         from feedforward.extraction import probe_video
 
-        print(json.dumps(probe_video(Path(json.load(sys.stdin)))))
+        size = [] if sys.argv[1] == "probe-size" else None
+        duration, fps = probe_video(Path(json.load(sys.stdin)), dimensions=size)
+        print(json.dumps([duration, fps, size] if size is not None else [duration, fps]))
         return
     if sys.argv[1:2] == ["check"]:
         check(sys.argv[2], sys.argv[3] == "refine")
@@ -49,11 +51,21 @@ def main():
     settings = json.loads(sys.stdin.readline())
     signal = Path(sys.argv[1])
     cancel = threading.Event()
+    peaks = {}
 
     def listen():
+        from feedforward.installer import system_ram_gib, system_commit_gib
+        import time
+        next_sample = 0
         while not cancel.wait(0.2):
             if signal.exists():
                 cancel.set()
+            if time.monotonic() >= next_sample and "setup_action" not in settings:
+                next_sample = time.monotonic() + 1
+                for label, reading in (("used_ram_gib", system_ram_gib()), ("commit_gib", system_commit_gib())):
+                    if reading:
+                        value = reading[1] - reading[0] if label == "used_ram_gib" else reading[0]
+                        peaks[label] = max(value, peaks.get(label, 0))
 
     threading.Thread(target=listen, daemon=True).start()
     pipe = sys.stdout
@@ -63,6 +75,11 @@ def main():
 
     try:
         with contextlib.redirect_stdout(sys.stderr):
+            if "mask_action" in settings:
+                from feedforward.masking import execute
+                result = execute(settings, cancel, lambda f, m: send("progress", f, m), signal.parent)
+                send("done", str(result))
+                return
             if "setup_action" in settings:
                 from feedforward.model_access import execute
 
@@ -78,7 +95,7 @@ def main():
             from feedforward.pipeline import run_pipeline
 
             output = run_pipeline(
-                settings, cancel, lambda f, m: send("progress", f, m), staging=signal.parent
+                settings, cancel, lambda f, m: send("progress", f, m), staging=signal.parent, memory_peaks=peaks
             )
         send("done", str(output))
     except Exception as exc:

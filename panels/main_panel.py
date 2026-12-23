@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import re
 import threading
 from collections.abc import Callable
@@ -16,7 +19,8 @@ from typing import Any
 
 import lichtfeld as lf
 
-from .. import licensing
+from .. import licensing, masking, mask_models
+from ..panorama import DEFAULTS as PANORAMA_DEFAULTS, POLE_FOV, validate_panorama, view_count
 from ..privacy import redact
 from ..backends import LOOPMAP_ACCELERATION, MODELS, QUALITY, Progress, estimate_gib, validate
 from ..extraction import VIDEO_EXTENSIONS, probe_video, sample_rate
@@ -29,12 +33,20 @@ from ..installer import (
     hardware_report,
     install_dependencies,
     storage_report,
+    system_ram_gib,
+    system_commit_gib,
     missing_dependencies,
 )
 from ..runtime import probe_worker_video, run_setup, run_worker
 from .frame_plan import frame_budget, matching_fps, memory_warning, required_views, suggested_rate, uses_nvidia
 
 COVERAGE = (("Low", 3.0), ("Medium", 10.0), ("Dense", 20.0), ("Ultra detailed", 24.0), ("Custom", None))
+PANORAMA_COVERAGE = (("Low", 1.0), ("Medium", 2.0), ("Dense", 3.0), ("Ultra detailed", 4.0), ("Custom", None))
+PANORAMA_PRESETS = (
+    ("Fast", dict(PANORAMA_DEFAULTS, pano_count=4, pano_fov=110.0, pano_size=384)),
+    ("Balanced", PANORAMA_DEFAULTS),
+    ("Detailed", dict(PANORAMA_DEFAULTS, pano_count=8, pano_size=768)),
+)
 MODEL_PREFERENCES = Path.home() / ".lichtfeld/feedforward/model-selection.json"
 
 
@@ -94,9 +106,9 @@ def _short_message(message: str) -> str:
 
 
 def _error_message(exc: Exception) -> str:
-    if isinstance(exc, DependencyCheckError):
-        return _short_message(exc.summary)
-    message = str(exc).strip() or type(exc).__name__
+    message = exc.summary if isinstance(exc, DependencyCheckError) else str(exc).strip() or type(exc).__name__
+    if "defaultcpuallocator" in message.lower() or "alloc_cpu.cpp" in message.lower():
+        return "System memory allocation failed. Close other apps, lower FPS or select Fast model quality. Check committed memory and page file space."
     if "Ninja build failed" in message:
         return "FlashInfer could not build a CUDA kernel. Check your CUDA compiler and Visual Studio tools."
     if "out of memory" in message.lower():
@@ -181,6 +193,11 @@ class FeedForwardPanel(lf.ui.Panel):
         self._code_copied = False
         self.video_path = ""
         self.multi_video = False
+        self.panorama = False
+        self.pano_preset = 1
+        self.pano_options = PANORAMA_DEFAULTS.copy()
+        self._custom_panorama = None
+        self._clip_sizes = ()
         self.video_paths = []
         self.image_dir = ""
         previous = Path.home() / "LingBotMap2_Output"
@@ -195,13 +212,21 @@ class FeedForwardPanel(lf.ui.Panel):
         self.adaptive = self.refine = self.outliers = False
         self.stride, self.support, self.voxel, self.tolerance = 1, 0, 0.0, 0.05
         self.mask_dir = ""
+        self.auto_mask = False
+        self._mask_expanded = False
+        self._mask_epoch = 0
+        self._setup_masking = False
+        self.mask_options = masking.DEFAULTS.copy()
+        self._remove_mask_key = None
+        self._preview_ready = None
         self._report = None
         self._refresh_hardware_pending = True
         self.local_checkpoint = ""
         self.local_config = ""
         self.offline = False
-        self.coverage = 1
-        self.custom_fps = COVERAGE[self.coverage][1]
+        # Keep normal video and 360 choices independent, even when returning to Custom.
+        self._coverage = {False: 1, True: 1}
+        self._custom_fps = {False: COVERAGE[1][1], True: PANORAMA_COVERAGE[1][1]}
         self._video_info = ("", None, None)
         self._probe_backend = None
         self._video_probe = None
@@ -223,6 +248,7 @@ class FeedForwardPanel(lf.ui.Panel):
         self._status = ""
         self._progress = 0.0
         self._job_started_at = 0.0
+        self._last_progress_at = 0.0
         self._job_elapsed: float | None = None
         self._failed = False
         self._pending_error: str | None = None
@@ -236,6 +262,9 @@ class FeedForwardPanel(lf.ui.Panel):
             key for key, spec in MODELS.items() if licensing.restricted(spec) and self._receipt(spec).is_file()
         }
         self._hardware: dict[str, object] | None = None
+        self._ram = None
+        self._commit = None
+        self._next_ram_check = 0.0
         self._hardware_thread: threading.Thread | None = None
         self._storage: dict[str, object] | None = None
         self._storage_checked_at = 0.0
@@ -310,6 +339,7 @@ class FeedForwardPanel(lf.ui.Panel):
             self._progress = 0.0
             self._failed = False
             self._job_started_at = monotonic()
+            self._last_progress_at = self._job_started_at
             self._job_elapsed = None
 
     def _start_job(self, name: str, work: Callable[[Progress], None]) -> None:
@@ -320,6 +350,7 @@ class FeedForwardPanel(lf.ui.Panel):
         def progress(fraction: float, message: str) -> None:
             with self._lock:
                 self._progress = max(self._progress, min(1.0, fraction))
+                self._last_progress_at = monotonic()
                 self._status = _short_message(message)
 
         def worker() -> None:
@@ -409,6 +440,10 @@ class FeedForwardPanel(lf.ui.Panel):
             "write_depth_maps": self.write_depth_maps,
             "auto_level": self.auto_level,
         }
+        if self.panorama:
+            settings.update(self.pano_options, panorama=True)
+        if self.auto_mask:
+            settings["auto_mask"] = self._mask_settings()
 
         try:
             validate(settings)
@@ -563,6 +598,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 return
 
             depth_detail = self._configure_training_depth(dataset, use_depth)
+            mask_detail = self._configure_masks(dataset)
             normal_detail = self._configure_training_normals(use_normals)
             self._watch_import_viewport(dataset)
             lf.load_file(str(dataset), is_dataset=True)
@@ -571,7 +607,7 @@ class FeedForwardPanel(lf.ui.Panel):
             self._status_changed(
                 " ".join(
                     part
-                    for part in (f"Opening {dataset.name} in LichtFeld.", depth_detail, normal_detail)
+                    for part in (f"Opening {dataset.name} in LichtFeld.", depth_detail, normal_detail, mask_detail)
                     if part
                 )
             )
@@ -580,6 +616,17 @@ class FeedForwardPanel(lf.ui.Panel):
             self._clear_import_viewport()
             self._status_changed(f"Could not open dataset. {_error_message(exc)}", failed=True)
             lf.log.error(redact(f"FeedForward could not open dataset: {exc}"))
+
+    def _configure_masks(self, dataset):
+        if not (dataset / "masks").is_dir() or not (dataset / "feedforward.json").is_file():
+            return ""
+        try:
+            params = lf.optimization_params()
+            params.mask_mode = lf.MaskMode.IGNORE
+            params.invert_masks = False
+            return "Training masks set to Ignore."
+        except (AttributeError, RuntimeError, ValueError, TypeError):
+            return "Set mask mode to Ignore and turn off Invert masks before training."
 
     def _watch_import_viewport(self, dataset: Path) -> None:
         self._clear_import_viewport()
@@ -623,6 +670,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 self._clear_import_viewport()
                 return
             # LichtFeld resets the point size when it finishes dataset import.
+            self._configure_masks(dataset)
             # Adjust the new scene only after that reset has happened.
             settings = lf.get_render_settings()
             if settings is None:
@@ -695,6 +743,8 @@ class FeedForwardPanel(lf.ui.Panel):
         if tab == self.tab:
             return
         self.tab = tab
+        self._setup_masking = False
+        self._remove_mask_key = None
         self._sync_tab_buttons()
         if tab == "Open Dataset":
             self._refresh_datasets()
@@ -749,11 +799,20 @@ class FeedForwardPanel(lf.ui.Panel):
             ui.pop_id()
         return keys[index] if changed and not self._busy() and 0 <= index < len(keys) else selected
 
-    def _choose_model(self, ui):
+    def _choose_model(self, ui, *, setup=False):
         current = MODELS[self.key].method
         methods = list(dict.fromkeys(spec.method for spec in MODELS.values()))
+        if setup:
+            methods.append("Masking")
+            if self._setup_masking:
+                current = "Masking"
         changed, index = ui.combo("Method", methods.index(current), methods)
         method = methods[index] if changed and not self._busy() and 0 <= index < len(methods) else current
+        if setup:
+            self._setup_masking = method == "Masking"
+            if self._setup_masking:
+                return None
+        self._remove_mask_key = None
         with ui.column():
             key = self._model_picker(ui, method, "Model")
         if key != self.key:
@@ -782,7 +841,7 @@ class FeedForwardPanel(lf.ui.Panel):
             for index in range(3):
                 settings = spec.options(index)
                 count = self._target_views() or settings["max_frames"]
-                if memory_warning(settings, count, self._hardware):
+                if memory_warning(settings, count * self._view_multiplier(), self._hardware):
                     choices[index] += " (VRAM risk)"
         changed, idx = ui.combo("Model quality", self.quality, choices)
         if changed:
@@ -878,14 +937,115 @@ class FeedForwardPanel(lf.ui.Panel):
             _, self.local_config = ui.path_input("Matching config JSON", self.local_config, folder_mode=False)
 
     @property
+    def coverage_choices(self):
+        return PANORAMA_COVERAGE if self.panorama else COVERAGE
+
+    @property
+    def coverage(self):
+        return self._coverage[self.panorama]
+
+    @coverage.setter
+    def coverage(self, index):
+        self._coverage[self.panorama] = index
+
+    @property
+    def custom_fps(self):
+        return self._custom_fps[self.panorama]
+
+    @custom_fps.setter
+    def custom_fps(self, value):
+        self._custom_fps[self.panorama] = value
+
+    @property
     def fps(self):
-        rate = COVERAGE[self.coverage][1]
+        rate = self.coverage_choices[self.coverage][1]
         return self.custom_fps if rate is None else rate
 
     def _video_source(self):
         if self.multi_video:
             return tuple(self.video_paths)
         return self.video_path.strip()
+
+    def _view_multiplier(self):
+        return max(1, view_count(self.pano_options)) if self.panorama else 1
+
+    def _draw_single_source(self, ui):
+        folder = self.use_image_dir
+        path = self.image_dir if folder else self.video_path
+        picker = getattr(lf.ui, "open_folder_dialog" if folder else "open_video_file_dialog", None)
+        if picker is None:
+            # Older hosts can still browse through the legacy path control.
+            _, path = ui.path_input("Image folder" if folder else "Video file", path, folder_mode=folder)
+        else:
+            if path:
+                ui.text_wrapped(Path(path).name or path)
+                self._tooltip(ui, path)
+                with ui.row() as row:
+                    browse = self._button(row, "Replace", "clip", full_width=True)
+                    if self._button(row, "Remove", "clip", full_width=True):
+                        path = ""
+            else:
+                label = "Select image folder" if folder else "Select video"
+                browse = self._button(ui, label, "clip", full_width=True)
+            if browse:
+                selected = picker("Select image folder", path) if folder else picker()
+                if selected:
+                    if folder or Path(selected).suffix.lower() in VIDEO_EXTENSIONS:
+                        path = selected
+                    else:
+                        self._status_changed("Choose an MP4, MOV, MKV or AVI video.", failed=True)
+        if folder:
+            self.image_dir = path
+        else:
+            self.video_path = path
+
+    def _draw_panorama(self, ui):
+        options = self.pano_options
+        ui.text_wrapped("Use stitched 2:1 clips. More views per frame increase VRAM and system RAM use.")
+        custom = len(PANORAMA_PRESETS)
+        choices = [*PANORAMA_PRESETS, ("Custom", self._custom_panorama or options)]
+        labels = []
+        frames = self._target_views() or self.options["max_frames"]
+        for name, preset in choices:
+            views = max(1, view_count(preset))
+            label = name if name == "Custom" else f"{name} ({views} views)"
+            if self._hardware and self.video_paths and memory_warning(self.options, frames * views, self._hardware):
+                label += " (VRAM risk)"
+            labels.append(label)
+        changed, index = ui.combo("360 extraction", self.pano_preset, labels)
+        if changed and 0 <= index <= custom:
+            self.pano_preset = index
+            # Rig fitting happens after inference and is independent of extraction.
+            options.update(choices[index][1], pano_rig=options["pano_rig"])
+        with ui.column():
+            if self.pano_preset == custom:
+                before = options.copy()
+                _, options["pano_count"] = ui.input_int("Side views", options["pano_count"], 1, 2)
+                _, options["pano_top"] = ui.input_int("Top views", options["pano_top"], 1, 2)
+                _, options["pano_bottom"] = ui.input_int("Bottom views", options["pano_bottom"], 1, 2)
+                ui.text_wrapped("Choose 0 to 6 per end. One points straight up or down. Multiple views tilt 60° from horizontal.")
+                _, options["pano_fov"] = ui.input_float("Side FOV (degrees)", options["pano_fov"], 1., 5., "%.1f")
+                _, options["pano_pitch"] = ui.input_float("Side pitch (degrees)", options["pano_pitch"], 1., 5., "%.1f")
+                _, options["pano_size"] = ui.input_int("View size (px)", options["pano_size"], 64, 128)
+                if options != before:
+                    self._custom_panorama = options.copy()
+            size = options["pano_size"]
+            ui.text_wrapped(f"{view_count(options)} views per frame ({options['pano_count']} side, "
+                            f"{options['pano_top']} top, {options['pano_bottom']} bottom). {size} x {size} px each.")
+            if options["pano_count"] > 0:
+                ui.text_wrapped(f"Side FOV {options['pano_fov']:g}°, {360 / options['pano_count']:g}° apart. "
+                                f"Top and bottom FOV {POLE_FOV:g}°.")
+        _, options["pano_rig"] = ui.checkbox("Constrain 360 rig", options["pano_rig"])
+        self._tooltip(ui, "Share one center per frame and use the known orientations and pinhole intrinsics.")
+        with ui.column():
+            if not options["pano_rig"]:
+                ui.text_wrapped("Rig off. Each view keeps its estimated pose and intrinsics. Views can drift apart.")
+        if self._video_info[0] == self._video_source():
+            for i, size in enumerate(self._clip_sizes, 1):
+                if not size or not all(size):
+                    ui.text_wrapped(f"Clip {i}: cannot verify the 2:1 aspect ratio.")
+                elif size[0] != 2 * size[1]:
+                    ui.text_wrapped(f"Warning: clip {i} is {size[0]} x {size[1]}. Expected a 2:1 panorama.")
 
     def _draw_video_sequence(self, ui):
         ui.text_wrapped("Add overlapping clips in the order you want them reconstructed.")
@@ -929,29 +1089,23 @@ class FeedForwardPanel(lf.ui.Panel):
                     if Path(path.strip()).suffix.lower() in VIDEO_EXTENSIONS:
                         self.video_paths.append(path.strip())
 
-    @staticmethod
-    def _requested_views(duration, fps, native):
-        if isinstance(native, tuple):
-            counts = [required_views(length, fps, rate) for length, rate in native]
-            return sum(counts) if counts and all(count is not None for count in counts) else None
-        return required_views(duration, fps, native)
-
     def _draw_coverage(self, ui):
-        labels = [f"{name} ({value:g} FPS)" if value else name for name, value in COVERAGE]
+        choices = self.coverage_choices
+        labels = [f"{name} ({value:g} FPS)" if value else name for name, value in choices]
         source = self._video_source()
         path, duration, native = self._video_info
         if self._hardware and source == path and duration:
-            for index, (_, rate) in enumerate(COVERAGE):
-                count = self._requested_views(duration, rate or self.custom_fps, native)
-                if count and memory_warning(self.options, count, self._hardware):
+            for index, (_, rate) in enumerate(choices):
+                count = required_views(duration, rate or self.custom_fps, native)
+                if count and memory_warning(self.options, count * self._view_multiplier(), self._hardware):
                     labels[index] += " (VRAM risk)"
         changed, index = ui.combo("Camera coverage", self.coverage, labels)
-        if changed and 0 <= index < len(COVERAGE):
+        if changed and 0 <= index < len(choices):
             self.coverage = index
         self._tooltip(
             ui, "Higher rates help with quick turns. Source FPS and Maximum processed frames limit the views kept."
         )
-        if COVERAGE[self.coverage][1] is None:
+        if choices[self.coverage][1] is None:
             _, self.custom_fps = ui.input_float("Frames per second", self.custom_fps, 0.25, 1.0, "%.2f")
         if (
             not source
@@ -964,16 +1118,19 @@ class FeedForwardPanel(lf.ui.Panel):
 
         def inspect():
             duration = native = None
+            sizes = []
             try:
                 clips = source if isinstance(source, tuple) else (source,)
                 info = []
                 for clip in clips:
                     path = Path(clip).expanduser()
                     length = rate = None
+                    size = []
                     if path.is_file():
-                        length, rate = probe_video(path.resolve(), allow_opencv=False)
+                        length, rate = probe_video(path.resolve(), allow_opencv=False, dimensions=size)
                         if not length:
-                            length, rate = probe_worker_video(key, path.resolve())
+                            length, rate = probe_worker_video(key, path.resolve(), dimensions=size)
+                    sizes.append(size)
                     info.append((length, rate))
                 if isinstance(source, tuple):
                     duration = sum(length for length, _ in info) if all(length for length, _ in info) else None
@@ -983,6 +1140,7 @@ class FeedForwardPanel(lf.ui.Panel):
             except (OSError, ValueError, RuntimeError):
                 pass
             self._probe_backend = key
+            self._clip_sizes = tuple(sizes)
             self._video_info = (source, duration, native)
 
         self._video_probe = threading.Thread(target=inspect, name="feedforward-clip-info", daemon=True)
@@ -1000,7 +1158,7 @@ class FeedForwardPanel(lf.ui.Panel):
         source, duration, native = self._video_info
         if self.use_image_dir or not source or source != self._video_source():
             return None
-        return self._requested_views(duration, self.fps, native) if duration else None
+        return required_views(duration, self.fps, native) if duration else None
 
     def _sync_frame_limit(self, spec, *, force=False):
         """Only a new source, FPS or preset can replace a user's manual edit."""
@@ -1025,24 +1183,40 @@ class FeedForwardPanel(lf.ui.Panel):
         if target and (limit > self._base_limit or limit > old):
             label = QUALITY[spec.budgets.index(limit)] if automatic else "Custom"
             change = f"raised from {old:,} to" if limit > old else "set to"
+            units = "source frames" if self.panorama else "views"
             self._frame_notice = (
-                f"Frame limit {change} {limit:,} ({label} frame budget) for {target:,} requested views. "
+                f"Frame limit {change} {limit:,} ({label} frame budget) for {target:,} requested {units}. "
                 "Check VRAM before starting."
             )
 
     def _planned_count(self):
         limit = max(1, self.options["max_frames"])
-        return min(limit, self._target_views() or limit)
+        return min(limit, self._target_views() or limit) * self._view_multiplier()
 
     def _memory_key(self):
         return (self.image_dir if self.use_image_dir else self._video_source(), self.use_image_dir,
                 self._target_views(), self.coverage, self.fps, self.adaptive, self.quality,
                 tuple(self.options.items()), self.refine, self.point_budget, self.write_depth_maps,
-                self.blur_filter, self.blur_threshold, self._hardware)
+                self.blur_filter, self.blur_threshold, self._hardware,
+                tuple(self.pano_options.items()) if self.panorama else None)
 
     def _start_block(self):
         if self._memory_override != self._memory_key():
             self._memory_override = None
+        if self.auto_mask:
+            if self.panorama and self.mask_options["ground_only"] and self.pano_options["pano_bottom"] == 0:
+                return "Add a bottom view or disable bottom-only detection."
+            try:
+                masking.validate(self._mask_settings())
+            except ValueError as exc:
+                return str(exc)
+        if self.panorama:
+            try:
+                validate_panorama(self.pano_options)
+            except ValueError as exc:
+                return str(exc)
+            if not self.video_paths:
+                return "Add one or more stitched 360 videos."
         if not self.use_image_dir and self._video_source():
             if self._video_info[0] != self._video_source():
                 return "Checking video duration and frame rate..."
@@ -1062,7 +1236,7 @@ class FeedForwardPanel(lf.ui.Panel):
 
     def _coverage_preview(self, ui, spec, limit):
         """Offer explicit fixes instead of overwriting a manual limit on redraw."""
-        if self.use_image_dir or not self._video_source() or limit < spec.minimum:
+        if self.use_image_dir or not self._video_source() or limit * self._view_multiplier() < spec.minimum:
             return
         if not 0.1 <= self.fps <= 60:
             ui.text_wrapped("Enter a frame rate from 0.1 to 60 FPS.")
@@ -1081,18 +1255,21 @@ class FeedForwardPanel(lf.ui.Panel):
         multiple = isinstance(native, tuple)
         rate = min(self._target_views() or 0, pool) / duration if multiple else sample_rate(self.fps, duration, pool, native)
         views = min(limit, round(duration * rate))
-        if multiple:
+        if self.panorama:
+            ui.text_wrapped(f"Up to {self._planned_count() // self._view_multiplier():,} sampled panoramas.")
+        elif multiple:
             ui.text_wrapped(f"About {views:,} total views across {len(native)} clips before filtering.")
         elif self.adaptive:
             ui.text_wrapped(f"Adaptive selection samples at {rate:.3g} FPS and keeps up to {views} views.")
         else:
             ui.text_wrapped(f"About {views} views at {rate:.3g} FPS before blur filtering.")
-        if views < spec.minimum:
+        if views * self._view_multiplier() < spec.minimum:
             ui.text_wrapped(f"{spec.name} needs {spec.minimum} views. Increase FPS or choose a longer clip.")
         elif (target := self._target_views()) and target > limit:
             ui.text_colored("FPS / frame limit mismatch", (1.0, 0.45, 0.25, 1.0))
+            units = "source frames" if self.panorama else "views"
             ui.text_wrapped(
-                f"The {limit:,}-frame limit caps coverage. This clip needs {target:,} views. "
+                f"The {limit:,}-frame limit caps coverage. This clip needs {target:,} {units}. "
                 "Lower the FPS, raise Maximum frames or split the clip."
             )
             if self._button(ui, f"Match limit to {target:,} frames", full_width=True):
@@ -1101,7 +1278,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 self._linked_custom = False
             rate = matching_fps(duration, limit - len(native) + 1 if multiple else limit)
             if rate is not None and self._button(ui, f"Lower to {rate:g} FPS", full_width=True):
-                self.coverage = len(COVERAGE) - 1
+                self.coverage = len(self.coverage_choices) - 1
                 self.custom_fps = rate
         elif not multiple and native and self.fps > native:
             ui.text_wrapped(f"Source video averages {native:.3g} FPS. Higher targets cannot add new views.")
@@ -1127,9 +1304,46 @@ class FeedForwardPanel(lf.ui.Panel):
                 self._linked_custom = False
                 self._frame_notice = ""
 
+    def _draw_system_ram(self, ui):
+        now = monotonic()
+        if now >= self._next_ram_check:
+            self._ram = system_ram_gib()
+            self._commit = system_commit_gib()
+            self._next_ram_check = now + 1.0
+        if self._ram is None:
+            ui.text_wrapped("System RAM reading unavailable.")
+            return
+        available, total = self._ram
+        ui.text_wrapped(f"System RAM available: {available:.1f} of {total:.1f} GiB.")
+        if self._commit:
+            used, limit = self._commit
+            ui.text_wrapped(f"Windows committed: {used:.1f} of {limit:.1f} GiB.")
+            if used >= 0.9 * limit or limit - used < 4:
+                ui.text_colored("Near Windows memory limit", (1.0, 0.45, 0.25, 1.0))
+                ui.text_wrapped("New allocations can fail. Close other apps or use fewer views.")
+        if (not self._busy() and self.key == "loopmap" and self.options.get("offload")
+                and self._target_views()):
+            # Rough planning allowance based on local CUDA offload runs, not a hard limit.
+            need = 3 + 0.05 * self._planned_count() * (self.options["resolution"] / 512)**2
+            ui.text_wrapped(f"Rough additional RAM allowance for LoopMap offload: {need:.1f} GiB.")
+            if need > 0.85 * available or (self._commit and need > limit - used):
+                ui.text_colored("System memory risk", (1.0, 0.45, 0.25, 1.0))
+                ui.text_wrapped("Try Fast model quality or reduce coverage before starting.")
+        if available < min(4.0, max(2.0, total * 0.1)):
+            ui.text_colored("Low system RAM", (1.0, 0.45, 0.25, 1.0))
+            ui.text_wrapped("Paging can slow reconstruction. Close unused apps or retry with fewer views.")
+
     def _draw_memory_guard(self, ui):
         hardware = self._hardware
         block = self._start_block()
+        with ui.column():
+            if not self._busy() or self._job != "Reconstruction":
+                self._draw_system_ram(ui)
+        if self.panorama and self.video_paths and self._video_info[0] == self._video_source():
+            total = self._planned_count()
+            per_frame = self._view_multiplier()
+            ui.text_wrapped(f"Up to {total // per_frame:,} frames x {per_frame} views = {total:,} images "
+                            "before filtering. More views increase GPU and system memory use.")
         if hardware is None or not uses_nvidia(self.key, hardware):
             if block:
                 ui.text_wrapped(block)
@@ -1149,10 +1363,11 @@ class FeedForwardPanel(lf.ui.Panel):
             if block:
                 ui.text_wrapped("Reconstruction is disabled for these settings.")
                 if self._target_views():
-                    rate = suggested_rate(self.options, count, MODELS[self.key].minimum,
-                                          self._video_info[1], hardware) if not self.multi_video else None
+                    _, duration, native = self._video_info
+                    rate = suggested_rate(self.options, MODELS[self.key].minimum, duration, native,
+                                          self.fps, self._view_multiplier(), hardware)
                     if rate and self._button(ui, f"Reduce coverage to {rate:g} FPS", full_width=True):
-                        self.coverage = len(COVERAGE) - 1
+                        self.coverage = len(self.coverage_choices) - 1
                         self.custom_fps = rate
                         self._sync_frame_limit(MODELS[self.key])
                         return False
@@ -1166,6 +1381,29 @@ class FeedForwardPanel(lf.ui.Panel):
                 self._refresh_hardware()
         return not block
 
+    def _draw_source(self, ui):
+        current = 3 if self.use_image_dir else 2 if self.panorama else 1 if self.multi_video else 0
+        _, kind = ui.combo("Source", current, ["Single video", "Multiple videos", "360 videos", "Image folder"])
+        self.panorama = kind == 2
+        self.multi_video = kind in (1, 2)
+        self.use_image_dir = kind == 3
+        if kind != current:
+            self.auto_mask = self._mask_expanded = self.panorama
+            self._mask_epoch += 1
+            self._remove_mask_key = None
+        with ui.column():
+            # Keep the coverage controls in a stable slot when a picker changes height.
+            with ui.column():
+                if self.multi_video:
+                    self._draw_video_sequence(ui)
+                else:
+                    self._draw_single_source(ui)
+            with ui.column():
+                if self.panorama:
+                    self._draw_panorama(ui)
+            if not self.use_image_dir:
+                self._draw_coverage(ui)
+
     def _draw_reconstruct(self, ui):
         if self._refresh_hardware_pending:
             self._refresh_hardware_pending = False
@@ -1173,19 +1411,7 @@ class FeedForwardPanel(lf.ui.Panel):
         # Retained UI slots are positional. Each variable-length group owns
         # a permanent column so inserting a row never shifts another section.
         ui.heading("Input and frame extraction")
-        current = 2 if self.use_image_dir else 1 if self.multi_video else 0
-        _, kind = ui.combo("Source", current, ["Video", "Multiple videos", "Image folder"])
-        self.multi_video = kind == 1
-        self.use_image_dir = kind == 2
-        with ui.column():
-            if self.use_image_dir:
-                _, self.image_dir = ui.path_input("Image folder", self.image_dir, folder_mode=True)
-            else:
-                if self.multi_video:
-                    self._draw_video_sequence(ui)
-                else:
-                    _, self.video_path = ui.path_input("Video file", self.video_path, folder_mode=False)
-                self._draw_coverage(ui)
+        self._draw_source(ui)
         _, selection = ui.combo("Frame selection", int(self.adaptive), ["Fixed interval", "Adaptive"])
         self.adaptive = selection == 1
         self._tooltip(
@@ -1205,6 +1431,9 @@ class FeedForwardPanel(lf.ui.Panel):
                     ui,
                     "Laplacian variance, not a percentage. Resolution, texture and noise affect the score.",
                 )
+
+        with ui.column():
+            self._draw_masking(ui)
 
         ui.heading("Reconstruction model")
         with ui.column():
@@ -1243,6 +1472,8 @@ class FeedForwardPanel(lf.ui.Panel):
                 _, self.mask_dir = ui.path_input("Exclusion masks", self.mask_dir, folder_mode=True)
                 self._tooltip(
                     ui,
+                    "Use one full-size PNG per view, e.g. video_001_frame_000001_view_01.png. White excludes pixels."
+                    if self.panorama else
                     "Optional full-size frame_000001.png etc. White excludes sky or moving objects in points and depth maps.",
                 )
                 _, self.stride = ui.input_int("Pixel stride", self.stride, 1, 4)
@@ -1300,6 +1531,11 @@ class FeedForwardPanel(lf.ui.Panel):
                 detail += f" | {m['device']}"
             if m.get("peak_allocated_gib") is not None:
                 detail += f" | {m['peak_allocated_gib']:.1f} GiB peak"
+            if rig := m.get("rig"):
+                fx, fy, cx, cy = rig["mean_abs_error_px"]
+                mode = "constrained" if rig["applied"] else "predicted"
+                detail += (f" | 360 rig {mode}. Mean absolute prediction error (px) "
+                           f"fx {fx:.2f}, fy {fy:.2f}, cx {cx:.2f}, cy {cy:.2f}")
             if stat and stat.get("agreement") is not None:
                 detail += f" | {stat['agreement']:.1%} agreement on visible tests"
             if ba:
@@ -1313,6 +1549,131 @@ class FeedForwardPanel(lf.ui.Panel):
             self._report = detail
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             pass
+
+    def _mask_settings(self, existing=False):
+        return dict(self.mask_options, ground_only=self.mask_options["ground_only"] and (existing or self.panorama))
+
+    def _start_mask_job(self, existing, preview):
+        if self._busy():
+            return
+        if existing:
+            source = str(_dataset_root(Path(self.dataset_path).expanduser()).resolve()) if self.dataset_path else ""
+        elif self.use_image_dir:
+            source = self.image_dir.strip()
+        else:
+            source = list(self.video_paths) if self.multi_video else self.video_path.strip()
+        if not source:
+            self._status_changed("Select a source first.", failed=True)
+            return
+        from ..installer import interpreter
+        if not interpreter(self.key).is_file():
+            self._status_changed("Install the selected backend's worker in Setup first.", failed=True)
+            return
+        options = self._mask_settings(existing)
+        try:
+            masking.validate(options)
+            if self.panorama and not existing:
+                validate_panorama(self.pano_options)
+        except ValueError as exc:
+            self._status_changed(str(exc), failed=True)
+            return
+        output = Path.home()/".lichtfeld/feedforward/previews" if preview else Path(source).parent
+        job = dict(mask_action="preview" if preview else "copy", existing=existing, backend=self.key,
+                   auto_mask=options, input_path=source, output_dir=str(output), input_is_images=self.use_image_dir)
+        if self.panorama and not existing:
+            job.update(self.pano_options, panorama=True, pano_views_per_frame=self._view_multiplier())
+
+        def work(progress):
+            result = run_worker(job, self._cancel, progress)
+            with self._lock:
+                if preview:
+                    self._preview_ready = result
+                    self._status = "Preview ready. Red areas will be ignored."
+                else:
+                    self.dataset_path = str(result)
+                    self._status = "Masked copy ready. Choose Open Dataset to load it."
+                self._progress = 1.0
+
+        self._start_job("Mask preview" if preview else "Masking dataset", work)
+
+    def _draw_masking(self, ui, existing=False):
+        if existing:
+            if not ui.collapsing_header("Automatic masking"):
+                return
+        else:
+            # The host applies default_open only when creating a header.
+            ui.push_id(f"masking-{self._mask_epoch}")
+            try:
+                self._mask_expanded = ui.collapsing_header("Automatic masking", self._mask_expanded)
+            finally:
+                ui.pop_id()
+            if not self._mask_expanded:
+                return
+            _, self.auto_mask = ui.checkbox("Enable masking", self.auto_mask)
+            if not self.auto_mask:
+                return
+        o = self.mask_options
+        key = self._mask_picker(ui)
+        with ui.column():
+            if not mask_models.ready(key) and self._setup_button(ui, "Set up masking", "primary"):
+                self._select_tab("Setup")
+                self._setup_masking = True
+        if existing or not self.use_image_dir:
+            _, o["temporal"] = ui.checkbox("Temporal smoothing", o["temporal"])
+            self._tooltip(ui, "For videos, fill brief misses where adjacent frames agree in the same direction.")
+        if existing or (self.panorama and (self.pano_options["pano_bottom"] > 0 or o["ground_only"])):
+            _, o["ground_only"] = ui.checkbox("Detect only in bottom views", o["ground_only"])
+            self._tooltip(ui, "For full 360 sets, detect people below and project into side views. Other people may remain.")
+        _, o["expansion"] = ui.input_int("Expansion (px)", o["expansion"], 1, 4)
+        ui.text_wrapped("Masks filter training, points and depths. Original photos remain visible in the dataset.")
+        if self._setup_button(ui, "Preview masks"):
+            self._start_mask_job(existing, True)
+        if existing:
+            ui.text_wrapped("Make a separate copy of an intact FeedForward dataset. Without saved depth, the seed cloud stays unchanged.")
+            if self._setup_button(ui, "Create masked copy", "primary"):
+                self._start_mask_job(True, False)
+
+    def _mask_picker(self, ui):
+        keys = list(mask_models.LABELS)
+        current = self.mask_options["model"]
+        changed, idx = ui.combo("Mask model", keys.index(current), [mask_models.PICKER[k] for k in keys])
+        if changed and not self._busy() and 0 <= idx < len(keys):
+            self.mask_options["model"] = keys[idx]
+            self._remove_mask_key = None
+        return self.mask_options["model"]
+
+    def _draw_mask_setup(self, ui):
+        key = self._mask_picker(ui)
+        ui.heading("Person masking")
+        ui.text_wrapped(mask_models.DETAILS[key])
+        ui.text_wrapped("Apache 2.0. Runs locally on CPU and unloads before reconstruction.")
+        if key == "sam":
+            ui.text_wrapped("Slower. Refines detected people with box prompts. About 275 MB installed including runtime, plus package caches.")
+        if self._setup_button(ui, "PP-HumanSeg model and license"):
+            lf.ui.open_url("https://huggingface.co/" + mask_models.PP)
+        if key == "sam" and self._setup_button(ui, "SAM 2.1 Tiny model and license"):
+            lf.ui.open_url("https://huggingface.co/" + mask_models.SAM)
+        if mask_models.ready(key):
+            ui.text_wrapped("Installed. Switching models keeps downloaded files.")
+        if (mask_models.folder(key)/".installed").is_file():
+            if self._remove_mask_key == key:
+                if self._setup_button(ui, "Confirm removal from disk"):
+                    self._remove_mask_key = None
+                    def remove(progress):
+                        mask_models.remove(key)
+                        progress(1.0, "Masking preset removed. Datasets are unchanged.")
+                    self._start_job("Removing masking preset", remove)
+                if self._setup_button(ui, "Keep installed"):
+                    self._remove_mask_key = None
+            elif self._setup_button(ui, "Remove selected model from disk"):
+                self._remove_mask_key = key
+        elif self.offline:
+            ui.text_wrapped("Turn off Cached weights only to download this model.")
+        elif self._setup_button(ui, "Download " + mask_models.LABELS[key], "primary"):
+            uv = lf.packages.uv_path() if key == "sam" else None
+            python = lf.packages.embedded_python_path() if key == "sam" else None
+            self._start_job("Mask model download", lambda progress:
+                            mask_models.install(key, uv, python, self._cancel, progress))
 
     def _draw_datasets(self, ui: Any) -> None:
         ui.heading("Open a reconstruction")
@@ -1335,6 +1696,8 @@ class FeedForwardPanel(lf.ui.Panel):
         )
         _, self.use_existing_depth = ui.checkbox("Use saved depth maps", self.use_existing_depth)
         self._draw_normal_option(ui)
+        with ui.column():
+            self._draw_masking(ui, existing=True)
         with ui.row() as row:
             row.enabled = not self._busy()
             if self._button(row, "Open Dataset", "primary"):
@@ -1564,7 +1927,14 @@ class FeedForwardPanel(lf.ui.Panel):
             self._checkpoint_fields(ui)
 
     def _draw_setup(self, ui: Any) -> None:
-        spec = self._choose_model(ui)
+        spec = self._choose_model(ui, setup=True)
+        if spec is None:
+            ui.push_id("masking-setup")
+            try:
+                self._draw_mask_setup(ui)
+            finally:
+                ui.pop_id()
+            return
         missing = self._missing_dependencies()
         hardware = self._hardware
         ui.push_id(spec.key)
@@ -1727,6 +2097,16 @@ class FeedForwardPanel(lf.ui.Panel):
             self._pending_error = None
             finished = self._finished_dataset
             self._finished_dataset = None
+            preview = self._preview_ready
+            self._preview_ready = None
+        if preview:
+            try:
+                if os.name == "nt":
+                    os.startfile(str(preview))
+                else:
+                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(preview)])
+            except OSError:
+                self._status_changed(f"Preview saved at {preview}")
         if error:
             lf.log.error(redact(error))
         if finished:
@@ -1763,6 +2143,7 @@ class FeedForwardPanel(lf.ui.Panel):
         with self._lock:
             status, progress, failed, job = self._status, self._progress, self._failed, self._job
             elapsed, started_at = self._job_elapsed, self._job_started_at
+            last_progress = self._last_progress_at
         if busy or status or self._report:
             ui.separator()
         if self._report and not busy:
@@ -1776,6 +2157,11 @@ class FeedForwardPanel(lf.ui.Panel):
             duration = f"{hours}h {minutes:02d}m {seconds:02d}s" if hours else f"{minutes}m {seconds:02d}s"
             label = "Reconstruction time" if progress >= 1.0 else "Elapsed"
             ui.label(f"{label} {duration}")
+            if busy:
+                self._draw_system_ram(ui)
+                since = max(0, int(monotonic() - last_progress))
+                if since >= 10 and not self._cancel.is_set():
+                    ui.text_wrapped(f"Last progress update {since}s ago. Long passes may take several minutes.")
         if status:
             if failed:
                 ui.text_colored(status, (1.0, 0.4, 0.3, 1.0))

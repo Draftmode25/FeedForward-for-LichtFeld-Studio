@@ -34,6 +34,28 @@ class SetupPanelTests(unittest.TestCase):
         host.ui.open_url.reset_mock()
         host.ui.set_clipboard_text.reset_mock()
 
+    def test_mask_defaults_and_training_mode(self):
+        self.assertFalse(self.panel.auto_mask)
+        self.assertNotIn("operator", self.panel._mask_settings())
+        self.panel.panorama = True
+        self.assertNotIn("radius", self.panel._mask_settings())
+        root = self.preferences.parent
+        params = SimpleNamespace(invert_masks=True)
+        with patch.object(host, "optimization_params", return_value=params, create=True), \
+                patch.object(host, "MaskMode", SimpleNamespace(IGNORE=7), create=True):
+            self.panel._configure_masks(root)
+            self.assertTrue(params.invert_masks)
+            (root / "masks").mkdir()
+            (root / "feedforward.json").write_text("{}")
+            self.panel._configure_masks(root)
+            self.assertFalse(params.invert_masks)
+            self.assertEqual(params.mask_mode, 7)
+
+    def test_cpu_allocation_error_is_not_reported_as_cuda(self):
+        message = main_panel._error_message(RuntimeError("DefaultCPUAllocator: not enough memory"))
+        self.assertIn("System memory", message)
+        self.assertNotIn("CUDA", message)
+
     def test_custom_quality_reopens_advanced_without_resetting_values(self):
         spec = main_panel.MODELS["loopmap"]
         self.panel.options["steps"] = 5
@@ -184,6 +206,126 @@ class SetupPanelTests(unittest.TestCase):
         self.assertTrue(panel.auto_frame_count)
         self.assertFalse(panel._frame_notice)
 
+    def test_source_order_and_picker_routing(self):
+        panel = self.panel
+        labels = ["Single video", "Multiple videos", "360 videos", "Image folder"]
+        with (patch.object(panel, "_draw_single_source") as single,
+              patch.object(panel, "_draw_video_sequence") as multiple,
+              patch.object(panel, "_draw_panorama") as panorama,
+              patch.object(panel, "_draw_coverage") as coverage):
+            for i in range(4):
+                self.ui.combo.return_value = (True, i)
+                panel._draw_source(self.ui)
+                self.ui.combo.assert_called_with("Source", max(i - 1, 0), labels)
+                self.assertEqual(panel.multi_video, i in (1, 2))
+                self.assertEqual(panel.panorama, i == 2)
+                self.assertEqual(panel.use_image_dir, i == 3)
+            self.assertEqual(single.call_count, 2)
+            self.assertEqual(multiple.call_count, 2)
+            panorama.assert_called_once()
+            self.assertEqual(coverage.call_count, 3)
+
+    def test_masking_defaults_only_reset_on_source_change(self):
+        panel = self.panel
+        for method in ("_draw_single_source", "_draw_video_sequence", "_draw_panorama", "_draw_coverage"):
+            self.enterContext(patch.object(panel, method))
+        ready = self.enterContext(patch.object(main_panel.mask_models, "ready", return_value=False))
+        self.ui.checkbox.side_effect = lambda label, value: (False, value)
+        self.ui.input_float.side_effect = self.ui.input_int.side_effect = lambda label, value, *args: (False, value)
+        self.ui.collapsing_header.side_effect = lambda label, default=False: default
+
+        def draw(kind, changed=True):
+            self.ui.combo.side_effect = lambda label, i, items: (changed, kind) if label == "Source" else (False, i)
+            panel._draw_source(self.ui)
+            panel._draw_masking(self.ui)
+            return self.ui.push_id.call_args
+
+        draw(0, False)
+        self.assertFalse(panel.auto_mask)
+        self.assertFalse(panel._mask_expanded)
+        first = draw(2)
+        self.assertTrue(panel.auto_mask)
+        self.ui.collapsing_header.assert_called_with("Automatic masking", True)
+        self.assertNotIn("operator", panel._mask_settings())
+        self.assertNotIn("radius", panel._mask_settings(existing=True))
+        ready.assert_called_once()
+        self.ui.checkbox.side_effect = lambda label, value: (True, False)
+        self.assertEqual(draw(2, False), first)
+        self.assertFalse(panel.auto_mask)
+        self.ui.collapsing_header.side_effect = lambda *args: False
+        self.assertEqual(draw(2, False), first)
+        self.assertFalse(panel._mask_expanded)
+        self.ui.checkbox.side_effect = lambda label, value: (False, value)
+        self.ui.collapsing_header.side_effect = lambda label, default=False: default
+        for kind in (1, 0, 3):
+            panel.auto_mask = panel._mask_expanded = True
+            self.assertNotEqual(draw(kind), first)
+            self.ui.collapsing_header.assert_called_with("Automatic masking", False)
+            self.assertFalse(panel.auto_mask)
+            self.assertNotEqual(draw(2), first)
+            self.assertTrue(panel.auto_mask and panel._mask_expanded)
+
+    def test_masking_uses_installed_preset_and_precedes_model(self):
+        panel = self.panel
+        panel._refresh_hardware_pending = False
+        panel.blur_filter = False
+        for method in ("_draw_video_sequence", "_draw_panorama", "_draw_coverage", "_draw_quality",
+                       "_draw_memory_guard", "_button", "_coverage_preview"):
+            self.enterContext(patch.object(panel, method, return_value=False))
+        self.enterContext(patch.object(panel, "_choose_model", return_value=main_panel.MODELS["loopmap"]))
+        self.enterContext(patch.object(main_panel.mask_models, "ready", return_value=True))
+        self.ui.combo.side_effect = [(True, 2), (False, 0)]
+        self.ui.path_input.return_value = False, panel.output_dir
+        self.ui.checkbox.side_effect = lambda label, value: (False, value)
+        self.ui.collapsing_header.return_value = False
+        panel._draw_reconstruct(self.ui)
+        self.assertEqual(panel._mask_settings()["model"], "balanced")
+        labels = [c.args[0] for c in self.ui.method_calls if c[0] in ("checkbox", "collapsing_header", "heading")]
+        self.assertLess(labels.index("Skip blurry frames"), labels.index("Automatic masking"))
+        self.assertLess(labels.index("Automatic masking"), labels.index("Reconstruction model"))
+
+    def test_masking_setup_is_separate_from_reconstruction_method(self):
+        panel = self.panel
+        self.ui.combo.side_effect = [(True, 2), (True, 2)]
+        with patch.object(panel, "_setup_button", return_value=False) as button:
+            panel._draw_setup(self.ui)
+            self.assertIn("SAM 2.1 Tiny model and license", [c.args[1] for c in button.call_args_list])
+        self.assertEqual(self.ui.combo.call_args_list[0].args[2], ["Feed-forward", "Iterative", "Masking"])
+        self.assertEqual(self.ui.combo.call_args_list[1].args[2], [
+            "Lightweight (PP-HumanSeg INT8 BQ)", "Balanced (PP-HumanSeg FP32)",
+            "Detailed (SAM 2.1 Tiny + PP-HumanSeg)"])
+        self.assertEqual(panel.key, "loopmap")
+        self.assertEqual(panel.mask_options["model"], "sam")
+        self.assertFalse(self.preferences.exists())
+        self.ui.combo.side_effect = [(True, 1), (False, 0)]
+        self.assertEqual(panel._choose_model(self.ui, setup=True).key, "loopmap")
+        self.assertFalse(panel._setup_masking)
+
+    def test_single_video_and_image_folder_use_full_width_native_pickers(self):
+        panel = self.panel
+        row = self.ui.row.return_value.__enter__.return_value
+        self.ui.button_styled.return_value = True
+        for folder, dialog, attr, label, path in (
+            (False, "open_video_file_dialog", "video_path", "Select video", "clips/example.MOV"),
+            (True, "open_folder_dialog", "image_dir", "Select image folder", "photos/room"),
+        ):
+            panel.use_image_dir = folder
+            with patch.object(host.ui, dialog, create=True, side_effect=[path, "", "new/" + path]) as picker:
+                panel._draw_single_source(self.ui)
+                self.ui.button_styled.assert_called_with(label, "clip", (-1.0, 0.0))
+                self.assertEqual(getattr(panel, attr), path)
+                row.button_styled.side_effect = [True, False, True, False, False, True]
+                panel._draw_single_source(self.ui)
+                self.assertEqual(getattr(panel, attr), path)
+                row.button_styled.assert_any_call("Replace", "clip", (-1.0, 0.0))
+                row.button_styled.assert_any_call("Remove", "clip", (-1.0, 0.0))
+                panel._draw_single_source(self.ui)
+                self.assertEqual(getattr(panel, attr), "new/" + path)
+                panel._draw_single_source(self.ui)
+                self.assertEqual(getattr(panel, attr), "")
+                self.assertEqual(picker.call_count, 3)
+        self.ui.path_input.assert_not_called()
+
     def test_video_rows_keep_both_actions_in_the_same_columns(self):
         panel = self.panel
         panel.video_paths = ["a.mov", "b.mov"]
@@ -216,6 +358,173 @@ class SetupPanelTests(unittest.TestCase):
         self.assertFalse(panel.auto_frame_count)
         panel.video_paths.reverse()
         self.assertIn("Checking video", panel._start_block())
+
+    def test_360_coverage_defaults_and_custom_are_separate_from_ordinary_video(self):
+        panel = self._clip(20)
+        panel.coverage, panel.custom_fps = 4, 12.5
+        panel.panorama = panel.multi_video = True
+        panel.video_paths = [panel.video_path]
+        panel._video_info = (tuple(panel.video_paths), 20, ((20, 30),))
+        panel._draw_coverage(self.ui)
+        labels = self.ui.combo.call_args.args[2]
+        self.assertEqual([name.split(" (VRAM")[0] for name in labels],
+                         ["Low (1 FPS)", "Medium (2 FPS)", "Dense (3 FPS)", "Ultra detailed (4 FPS)", "Custom"])
+        self.assertEqual(panel.fps, 2)
+        self.assertEqual(panel._planned_count(), 320)
+        panel.coverage = 2
+        self.assertEqual(panel.fps, 3)
+        self.assertEqual(panel._planned_count(), 480)
+        panel.coverage, panel.custom_fps = 4, 0.75
+        panel.panorama = False
+        self.assertEqual(panel.fps, 12.5)
+        panel.panorama = True
+        self.assertEqual(panel.fps, 0.75)
+
+    def test_ram_monitor_refreshes_and_warns_without_blocking(self):
+        panel = self.panel
+        with (patch.object(main_panel, "monotonic", side_effect=[10., 10.5, 11., 12.]),
+              patch.object(main_panel, "system_ram_gib", side_effect=[(20, 32), (2, 32), None]) as read):
+            panel._draw_system_ram(self.ui)
+            panel._draw_system_ram(self.ui)
+            read.assert_called_once()
+            self.ui.text_colored.assert_not_called()
+            panel._draw_system_ram(self.ui)
+            self.assertEqual(self.ui.text_colored.call_args.args[0], "Low system RAM")
+            panel._draw_system_ram(self.ui)
+            self.assertIn("unavailable", self.ui.text_wrapped.call_args.args[0])
+
+    def test_long_inference_reports_time_since_update_without_guessing_progress(self):
+        panel = self.panel
+        panel._begin_stage("Reconstruction")
+        panel._progress = 0.35
+        with (patch.object(panel, "_busy", return_value=True),
+              patch.object(main_panel, "monotonic", return_value=panel._job_started_at + 45),
+              patch.object(main_panel, "system_ram_gib", return_value=(17, 32))):
+            panel._draw_status(self.ui)
+        self.ui.progress_bar.assert_called_once_with(0.35, "35%")
+        self.assertIn("45s ago", str(self.ui.text_wrapped.call_args_list))
+        self.assertIn("17.0 of 32.0 GiB", str(self.ui.text_wrapped.call_args_list))
+
+    def test_panorama_presets_update_view_budget_and_vram_without_changing_fps(self):
+        panel = self._clip(7)
+        panel.panorama = panel.multi_video = True
+        panel.video_paths = ["a.mp4"]
+        panel._video_info = (tuple(panel.video_paths), 27, ((27, 30),))
+        original_model = panel.options.copy()
+        self.ui.checkbox.side_effect = lambda label, value: (False, value)
+        self.ui.combo.side_effect = [(False, 1), (True, 2), (True, 0), (True, 1)]
+        panel._draw_panorama(self.ui)
+        label, selected, choices = self.ui.combo.call_args.args
+        self.assertEqual((label, selected), ("360 extraction", 1))
+        self.assertEqual(choices, ["Fast (6 views)", "Balanced (8 views)", "Detailed (10 views) (VRAM risk)", "Custom"])
+        self.assertEqual(panel.pano_options, main_panel.PANORAMA_DEFAULTS)
+        self.assertEqual(panel._planned_count(), 432)
+        self.assertFalse(panel._start_block())
+        panel._draw_panorama(self.ui)
+        self.assertEqual(panel._planned_count(), 540)
+        self.assertEqual(panel.pano_options["pano_size"], 768)
+        self.assertIn("High risk", panel._start_block())
+        panel._memory_override = panel._memory_key()
+        panel._draw_panorama(self.ui)
+        self.assertEqual(panel._planned_count(), 324)
+        self.assertEqual(panel.pano_options["pano_size"], 384)
+        self.assertEqual(panel.pano_options["pano_fov"], 110)
+        self.assertFalse(panel._start_block())
+        self.assertIsNone(panel._memory_override)
+        panel._draw_panorama(self.ui)
+        self.assertEqual(panel.pano_options, main_panel.PANORAMA_DEFAULTS)
+        self.ui.input_int.assert_not_called()
+        self.ui.input_float.assert_not_called()
+        self.assertEqual(panel.options, original_model)
+        self.assertEqual(panel.fps, 2)
+
+    def test_custom_panorama_starts_from_preset_and_remembers_edits(self):
+        panel = self.panel
+        panel.panorama = panel.multi_video = True
+        self.ui.combo.side_effect = [(True, 0), (True, 3), (True, 1), (True, 3)]
+        self.ui.checkbox.side_effect = [(False, True), (False, True), (True, False), (False, False)]
+        self.ui.input_int.side_effect = [(True, 9), (True, 0), (True, 3), (True, 640),
+                                         (False, 9), (False, 0), (False, 3), (False, 640)]
+        self.ui.input_float.side_effect = [(True, 85.), (True, 12.), (False, 85.), (False, 12.)]
+        panel._draw_panorama(self.ui)
+        panel._draw_panorama(self.ui)
+        self.assertEqual([call.args[:2] for call in self.ui.input_int.call_args_list],
+                         [("Side views", 4), ("Top views", 1), ("Bottom views", 1), ("View size (px)", 384)])
+        self.assertEqual([call.args[:2] for call in self.ui.input_float.call_args_list],
+                         [("Side FOV (degrees)", 110.), ("Side pitch (degrees)", 0.)])
+        self.assertTrue(panel.pano_options["pano_rig"])
+        panel._draw_panorama(self.ui)
+        self.ui.checkbox.assert_called_with("Constrain 360 rig", True)
+        self.assertEqual(panel.pano_options, dict(main_panel.PANORAMA_DEFAULTS, pano_rig=False))
+        self.assertIn("Rig off", str(self.ui.text_wrapped.call_args_list))
+        panel._draw_panorama(self.ui)
+        self.assertEqual(panel._view_multiplier(), 12)
+        self.assertIn("12 views per frame (9 side, 0 top, 3 bottom)", str(self.ui.text_wrapped.call_args_list))
+        self.assertEqual(self.ui.input_int.call_args.args[1], 640)
+        self.assertEqual(self.ui.input_float.call_args.args[1], 12.)
+        self.assertEqual(panel.pano_options, dict(pano_count=9, pano_top=0, pano_bottom=3, pano_size=640, pano_fov=85.,
+                                                  pano_pitch=12., pano_rig=False))
+
+    def test_panorama_preview_and_memory_override(self):
+        panel = self._clip(free=6)
+        panel.panorama = panel.multi_video = True
+        panel.video_paths = ["a.mp4", "b.mp4"]
+        panel._video_info = (tuple(panel.video_paths), 15, ((5, 30), (10, 30)))
+        panel._clip_sizes = ((1920, 960), (1920, 1080))
+        self.ui.input_float.side_effect = lambda label, value, *args: (False, value)
+        self.ui.checkbox.side_effect = lambda label, value: (False, value)
+        panel._draw_panorama(self.ui)
+        self.assertTrue(panel.pano_options["pano_rig"])
+        self.assertEqual(panel._planned_count(), 240)
+        self.assertIn("memory", panel._start_block())
+        with patch.object(panel, "_button", return_value=False):
+            self.assertFalse(panel._draw_memory_guard(self.ui))
+        text = " ".join(call.args[0] for call in self.ui.text_wrapped.call_args_list)
+        self.assertIn("clip 2 is 1920 x 1080", text)
+        self.assertIn("30 frames x 8 views = 240 images", text)
+        panel._memory_override = panel._memory_key()
+        self.assertFalse(panel._start_block())
+        panel.pano_options["pano_count"] = 8
+        self.assertIn("memory", panel._start_block())
+        panel.panorama = False
+        self.assertEqual(panel._planned_count(), 150)
+
+    def test_zero_bottom_views_never_silently_switch_to_side_detection(self):
+        panel = self._clip()
+        panel.panorama = panel.multi_video = panel.auto_mask = True
+        panel.pano_options.update(pano_top=0, pano_bottom=0)
+        panel.mask_options["ground_only"] = True
+        self.assertEqual(panel._view_multiplier(), 6)
+        self.assertIn("bottom view", panel._start_block())
+        self.assertTrue(panel._mask_settings()["ground_only"])
+
+    def test_panorama_expansion_triggers_vram_warning_and_suggests_safe_rate(self):
+        panel = self._clip()
+        panel.multi_video = True
+        panel.video_paths = ["a.mp4", "b.mp4"]
+        panel._video_info = (tuple(panel.video_paths), 30, ((10, 1), (20, 30)))
+        spec = main_panel.MODELS[panel.key]
+        panel._sync_frame_limit(spec)
+        self.assertEqual(panel._planned_count(), 210)
+        self.assertFalse(panel._start_block())
+        panel.panorama = True
+        panel.coverage, panel.custom_fps = 4, 10
+        self.ui.input_float.side_effect = lambda label, value, *args: (False, value)
+        self.assertEqual(panel._planned_count(), 1680)
+        self.assertIn("High risk", panel._start_block())
+        panel._draw_coverage(self.ui)
+        labels = self.ui.combo.call_args.args[2]
+        self.assertNotIn("risk", labels[0])
+        self.assertIn("VRAM risk", labels[3])
+        self.assertIn("VRAM risk", labels[4])
+        self.ui.button_styled.side_effect = lambda label, *_: label.startswith("Reduce coverage")
+        self.assertFalse(panel._draw_memory_guard(self.ui))
+        self.assertEqual(panel.fps, 2.35)
+        self.assertEqual(panel._planned_count(), 57 * 8)
+        self.assertFalse(panel._start_block())
+        self.assertIsNone(panel._memory_override)
+        panel.custom_fps += 0.01
+        self.assertIn("High risk", panel._start_block())
 
     def test_custom_fractional_and_source_fps_and_model_change(self):
         panel = self._clip(60.01, 15)
@@ -346,6 +655,27 @@ class SetupPanelTests(unittest.TestCase):
             run.assert_called_once()
             self.assertIsNone(panel._memory_override)
             self.assertIn("High risk", panel._start_block())
+
+    def test_panorama_launch_recheck_uses_all_projected_views(self):
+        panel = self._clip(25)
+        panel.multi_video = panel.panorama = True
+        panel.video_paths = [panel.video_path]
+        panel._video_info = (tuple(panel.video_paths), 25, ((25, 30),))
+        panel._setup_reports[panel._selection()] = {"ready": True}
+        # 50 source frames still fit after free VRAM falls. 400 projected views do not.
+        low = dict(panel._hardware, free_vram_gib=11)
+        self.assertFalse(main_panel.memory_warning(panel.options, 50, low))
+        self.assertFalse(panel._start_block())
+        with (patch.object(main_panel.licensing, "acknowledged", return_value=True),
+              patch.object(panel, "_training_active", return_value=False),
+              patch.object(panel, "_missing_dependencies", return_value=()),
+              patch.object(panel, "_start_job") as start,
+              patch.object(main_panel, "hardware_report", return_value=low),
+              patch.object(main_panel, "run_worker") as run):
+            panel._start_reconstruction()
+            with self.assertRaisesRegex(RuntimeError, "VRAM check changed"):
+                start.call_args.args[1](Mock())
+            run.assert_not_called()
 
     def test_prompt_is_separate_and_copy_is_explicit(self):
         prompt = ("TEST-1234", "https://hf.co/oauth/device")

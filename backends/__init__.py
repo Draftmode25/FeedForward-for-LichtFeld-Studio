@@ -264,7 +264,13 @@ def validate(s):
     spec = MODELS[s["backend"]]
     if not s.get("input_is_images") and not 0.1 <= s.get("fps", 3.0) <= 60:
         raise ValueError("Choose a custom frame rate between 0.1 and 60 FPS.")
-    if s["max_frames"] < spec.minimum:
+    if s.get("panorama"):
+        from ..panorama import validate_panorama, view_count
+
+        validate_panorama(s)
+        if s["max_frames"] * view_count(s) < spec.minimum:
+            raise ValueError(f"{spec.name} needs at least {spec.minimum} projected images.")
+    elif s["max_frames"] < spec.minimum:
         raise ValueError(f"{spec.name} needs at least {spec.minimum} frames in this plugin.")
     if s.get("resolution", 512) < 128 or s.get("resolution", 512) % 16:
         raise ValueError("Use an inference resolution of at least 128, divisible by 16.")

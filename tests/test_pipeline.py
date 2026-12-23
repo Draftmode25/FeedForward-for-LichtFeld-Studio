@@ -97,9 +97,12 @@ class PipelineTests(unittest.TestCase):
             patch("feedforward.extraction.subprocess.run") as probe,
         ):
             probe.return_value.stdout = (
-                '{"streams":[{"avg_frame_rate":"30000/1001"}],"format":{"duration":"6.0"}}'
+                '{"streams":[{"avg_frame_rate":"30000/1001","width":4096,"height":2048}],"format":{"duration":"6.0"}}'
             )
             self.assertEqual(probe_video(self.source, allow_opencv=False), (6.0, 30000 / 1001))
+            size = []
+            probe_video(self.source, allow_opencv=False, dimensions=size)
+            self.assertEqual(size, [4096, 2048])
         for bad in (0, -1, float("nan"), 61):
             with self.assertRaisesRegex(ValueError, "FPS"):
                 validate(dict(self.settings, input_is_images=False, fps=bad))
@@ -129,6 +132,38 @@ class PipelineTests(unittest.TestCase):
             v = view(self.frames[0], T, np.eye(4), T @ self.K, np.ones((16, 24)), None, (48, 32))
             np.testing.assert_allclose(source_K(v), self.K)
             validate_views([v], self.frames[:1])
+
+    def test_loopmap_progress_observes_passes_and_restores_model(self):
+        from feedforward.backends.loopmap import _pass_progress
+
+        class Model:
+            def refine_latent_once(self, value, *, retained_outputs):
+                return value, retained_outputs
+
+            def decode_refinement(self, value):
+                return value
+
+        class Mapper:
+            model = Model()
+
+        mapper = Mapper()
+        events = []
+        with _pass_progress(mapper, 8, 240, self.cancel, lambda f, s: events.append((f, s))):
+            for i in (1, 2):
+                self.assertEqual(mapper.model.refine_latent_once(i, retained_outputs="dense"), (i, "dense"))
+            self.assertEqual(mapper.model.decode_refinement(42), 42)
+        self.assertEqual(vars(mapper.model), {})
+        self.assertEqual(len(events), 3)
+        self.assertIn("pass 2 of up to 8", events[1][1])
+        self.assertIn("decoding", events[2][1])
+        self.assertTrue(0.32 < events[0][0] < events[1][0] < events[2][0] < 0.81)
+        self.cancel.set()
+        with self.assertRaises(InterruptedError):
+            with _pass_progress(mapper, 8, 240, self.cancel, quiet):
+                mapper.model.refine_latent_once(1, retained_outputs="none")
+        self.assertEqual(vars(mapper.model), {})
+        with _pass_progress(object(), 8, 240, self.cancel, quiet):
+            pass  # Implementations without per-pass methods use stage progress.
 
     def test_loopmap_fp32_rebase_and_invalid_projective_row(self):
         pose = np.eye(4, dtype=np.float32)
@@ -290,6 +325,64 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(list((output / "images").glob("*.jpg"))), 12)
         from feedforward.pipeline import signature
         self.assertNotEqual(signature(settings), signature(dict(settings, input_path=settings["input_path"][::-1])))
+
+    def test_two_panoramas_one_dataset(self):
+        from feedforward import panorama
+        from tools.compare import read_run
+
+        clips = [self.root / name for name in ("one.mp4", "two.mp4")]
+        for clip in clips:
+            clip.touch()
+
+        def decode(clip, folder, fps, limit, ids, cancel, progress):
+            path = folder / "candidate_1.jpg"
+            Image.new("RGB", (256, 128), (100, 20, 50)).save(path)
+            ids.append(f"{clip.name}#frame=71")
+            return [path]
+
+        def infer(frames, settings, cancel, progress, metrics):
+            views = []
+            for i, path in enumerate(frames):
+                pose = np.eye(4)
+                yaw, pitch, _ = panorama.view_layout(6, 90, 0)[i % 8]
+                pose[:3, :3] = panorama.orientation(yaw, pitch)
+                pose[0, 3] = 10 * (i // 8) + (-1) ** i * 0.25
+                depth = np.zeros((65, 65), np.float32)
+                depth[32, 32] = 3
+                views.append(View(path, "", (65, 65), np.eye(3), pose, self.K.copy(), depth))
+            return Result(views, {})
+
+        settings = dict(self.settings, input_path=list(map(str, clips)), input_is_images=False,
+                        fps=1, max_frames=2, panorama=True, pano_size=65, auto_level=True)
+        with (patch("feedforward.extraction.probe_video", return_value=(1, 30)),
+              patch("feedforward.extraction._extract_ffmpeg", side_effect=decode),
+              patch.object(panorama, "projection_maps", wraps=panorama.projection_maps) as maps,
+              patch("feedforward.pipeline.infer", side_effect=infer) as model):
+            output = run_pipeline(settings, self.cancel, quiet)
+            self.assertEqual(output, run_pipeline(settings, self.cancel, quiet))
+            maps.assert_called_once()
+            model.assert_called_once()
+        report = read_run(output)
+        self.assertTrue(report["rig"]["applied"])
+        self.assertEqual(report["image_count"], 16)
+        self.assertEqual(report["depth_maps"], 16)
+        self.assertEqual(report["settings"]["pano_views_per_frame"], 8)
+        self.assertEqual(len(report["pole_depth_alignment"]["views"]), 4)
+        self.assertEqual([c["pitch_deg"] for c in report["rig"]["cameras"]], [0]*6 + [90, -90])
+        from feedforward.pipeline import signature
+        self.assertNotEqual(report["signature"], signature({**panorama.DEFAULTS, **settings}))
+        self.assertEqual(report["trajectory"]["median_step"], 10)
+        self.assertFalse((output / "panoramas").exists())
+        self.assertEqual([r["image"] for r in report["frames"]],
+                         [f"video_{c:03d}_frame_000001_view_{v:02d}.jpg"
+                          for c in (1, 2) for v in range(1, 9)])
+        self.assertIn("two.mp4#frame=71#view=1", report["frames"][8]["source"])
+        sparse = output / "sparse/0"
+        self.assertEqual((sparse / "cameras.txt").read_text().splitlines()[0],
+                         "1 PINHOLE 65 65 32.5 32.5 32.5 32.5")
+        xyz = np.loadtxt(sparse / "points3D.txt")[:, 1:4]
+        np.testing.assert_allclose(xyz[[0, 3, 6, 7, 8]],
+                                   [[0, 0, 3], [0, 0, -3], [0, -3, 0], [0, 3, 0], [10, 0, 3]], atol=1e-8)
 
     def test_reject_mismatched_checkpoint(self):
         with self.assertRaisesRegex(ValueError, "checksum"):

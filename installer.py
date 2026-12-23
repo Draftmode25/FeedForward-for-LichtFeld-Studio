@@ -39,6 +39,56 @@ class DependencyCheckError(RuntimeError):
         self.summary = summary
 
 
+def system_ram_gib():
+    """Return (available, total) physical RAM, excluding swap. Never launch a subprocess on redraw."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD),
+                            ("total", ctypes.c_ulonglong), ("available", ctypes.c_ulonglong),
+                            ("remaining", ctypes.c_ulonglong * 5)]
+
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) and status.total:
+                return status.available / GIB, status.total / GIB
+        elif Path("/proc/meminfo").is_file():
+            memory = {}
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                key, _, value = line.partition(":")
+                if key in ("MemAvailable", "MemTotal"):
+                    memory[key] = int(value.split()[0]) * 1024 / GIB
+            return memory["MemAvailable"], memory["MemTotal"]
+    except (AttributeError, OSError, ValueError, IndexError, KeyError):
+        pass
+    return None
+
+
+def system_commit_gib():
+    """Windows system-wide commit charge and limit, including page file backing."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PerformanceInfo(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("commit", ctypes.c_size_t),
+                        ("limit", ctypes.c_size_t), ("other", ctypes.c_size_t * 7),
+                        ("page_size", ctypes.c_size_t), ("counts", wintypes.DWORD * 3)]
+
+        info = PerformanceInfo()
+        info.cb = ctypes.sizeof(info)
+        if ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb) and info.limit:
+            return info.commit * info.page_size / GIB, info.limit * info.page_size / GIB
+    except (OSError, AttributeError):
+        pass
+    return None
+
+
 def hardware_report() -> dict[str, object]:
     """Check for usable NVIDIA hardware without importing PyTorch."""
     nvidia_smi = shutil.which("nvidia-smi")

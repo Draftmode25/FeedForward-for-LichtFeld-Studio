@@ -177,15 +177,17 @@ def prepare_masks(views, s, metrics):
                 total += float(values.sum(dtype=float))
                 low, high = min(low, float(values.min())), max(high, float(values.max()))
             mask &= finite & (v.confidence >= s.get("conf_threshold", 0))
-        if s.get("mask_dir"):
-            path = Path(s["mask_dir"]) / (v.path.stem + ".png")
+        if s.get("training_masks") or s.get("mask_dir"):
+            training = s.get("training_masks")
+            path = Path(training or s["mask_dir"]) / (v.path.stem + ".png")
             if not path.is_file():
                 raise ValueError(f"Missing exclusion mask {path.name}. White excludes sky or moving objects.")
             with Image.open(path) as image:
                 if image.size != v.size:
                     raise ValueError(f"Mask must match the training image size: {path.name}")
                 grid, inside = _sample_grid(np.linalg.inv(v.transform), v.size[::-1], v.depth.shape[::-1])
-                mask &= inside & (np.asarray(image.convert("L"))[grid] < 128)
+                white = np.asarray(image.convert("L"))[grid] >= 128
+                mask &= inside & (white if training else ~white)
         v.mask = mask
     metrics["confidence"] = dict(min=low, mean=total / count, max=high) if count else None
 
@@ -251,7 +253,18 @@ def _downsample(xyz, rgb, settings):
 def export_colmap(output, result, settings, cancel, progress, metrics):
     views = result.views
     prepare_masks(views, settings, metrics)
-    level = _camera_up_level_rotation(views) if settings.get("auto_level", True) else np.eye(3)
+    group_size = settings.get("pano_views_per_frame", 1)
+    if (settings.get("panorama") and settings.get("pano_rig")
+            and group_size > settings["pano_count"] and "pole_depth_alignment" not in metrics):
+        from .panorama import align_pole_depths
+
+        progress(0.86, "Checking 360 sky and ground depths against overlapping side views")
+        metrics["pole_depth_alignment"] = align_pole_depths(views, group_size, cancel, sides=settings["pano_count"])
+    # Sky and ground cameras have horizontal image-up axes. Level from side views only.
+    level_views = views if group_size == 1 else [
+        v for i, v in enumerate(views) if i % group_size < settings["pano_count"]
+    ]
+    level = _camera_up_level_rotation(level_views) if settings.get("auto_level", True) else np.eye(3)
     budget = settings["point_budget"]
     support = settings.get("support", 0)
     stride = settings.get("stride", 1)
@@ -285,7 +298,9 @@ def export_colmap(output, result, settings, cancel, progress, metrics):
         original = pixels @ np.linalg.inv(v.transform).T
         keep = (original[:, :2] >= -0.5).all(1) & (original[:, :2] < np.array(v.size) - 0.5).all(1)
         if support:
-            neighbors = [views[j] for j in (i - 2, i - 1, i + 1, i + 2) if 0 <= j < len(views)]
+            # Compare the same direction across frames, including ground against ground.
+            neighbors = [views[j] for d in (-2, -1, 1, 2)
+                         if 0 <= (j := i + d * group_size) < len(views)]
             keep &= check_support(world, neighbors, support, settings.get("tolerance", 0.05), stats)
         if not keep.any():
             continue

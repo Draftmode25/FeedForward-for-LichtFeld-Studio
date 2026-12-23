@@ -167,6 +167,39 @@ Noncommercial terms apply to use covered by the upstream licenses. Obtain
 separate permission from the applicable rightsholders before commercial use.
 Each user is responsible for complying with the applicable third-party terms.
 
+## Optional masking downloads
+
+The user selects each download. The plugin archive contains no masking
+checkpoints, upstream implementation code or Python wheels. FeedForward
+verifies the pinned model files against SHA-256 digests in `mask_models.py`.
+The public files below require no gated model agreement. Their terms
+do not replace the reconstruction backend terms or license the footage.
+
+* PP-HumanSeg, copyright (c) 2021 PaddlePaddle Authors, distributed by
+  [OpenCV](https://huggingface.co/opencv/human_segmentation_pphumanseg/tree/e876e63603f6c65c1a22576bfd5fc7c07ecf9eb9).
+  Revision `e876e63603f6c65c1a22576bfd5fc7c07ecf9eb9` supplies the
+  March 2023 INT8 BQ and FP32 ONNX files. The [model card](https://huggingface.co/opencv/human_segmentation_pphumanseg)
+  covers all files under Apache 2.0. OpenCV DNN runs both versions.
+* [SAM 2.1 Hiera Tiny](https://huggingface.co/facebook/sam2.1-hiera-tiny/tree/de431c4043854a71d8101e17995dfe596bf101a5),
+  Meta Platforms, Inc. and affiliates. Revision
+  `de431c4043854a71d8101e17995dfe596bf101a5` supplies the safetensors
+  weights, configuration and preprocessor configuration under Apache 2.0.
+  See the [model card](https://huggingface.co/facebook/sam2.1-hiera-tiny)
+  and [upstream license section](https://github.com/facebookresearch/sam2#license).
+  Detailed downloads a separate copy of PP-HumanSeg FP32 for prompts.
+* Detailed installs [Transformers 4.57.6](https://pypi.org/project/transformers/4.57.6/)
+  by Hugging Face and contributors under Apache 2.0 via uv. The private
+  target pins huggingface-hub 0.36.2 and NumPy 2.2.6. It uses the worker's
+  PyTorch, OpenCV and NumPy at inference. Check individual wheel notices
+  and bundled native libraries in the installed runtime before redistribution.
+  Transitive versions and licenses can vary by platform.
+
+[Apache 2.0](LICENSES/Apache-2.0.txt) permits commercial use and imposes
+no specific output restriction here. When redistributing covered files,
+include the license, preserve applicable notices and attribution, identify
+modified files and pass on applicable NOTICE content. This does not grant
+rights to people's likenesses, trademarks or third-party inputs.
+
 ## Host and external tools
 
 - [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio) is the required

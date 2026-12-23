@@ -17,7 +17,22 @@ identifiers, hashes, GPU details, timings and diagnostics. Images can carry
 metadata. Filenames and host logs can expose personal information. Inspect
 files before sharing. Never use secrets in names, paths or settings.
 
+Automatic masking runs locally. The masks guide processing and training.
+The photos in the dataset and any masked copies still show the original
+people and scene. Previewing writes a sample to
+`~/.lichtfeld/feedforward/previews/mask-preview.jpg`, replacing the
+previous preview. The system image viewer may keep its own history.
+Delete the preview separately when no longer needed. Temporary masks
+are staged during processing. Interrupted jobs may leave temporary files.
+Saved datasets include masks, hashes, model identifiers and settings.
+
 ## When connections occur
+
+An explicit masking download requests public files from Hugging Face
+without a sign-in. Detailed also installs dependencies from PyPI using
+uv. Each preset has a directory in `~/.lichtfeld/feedforward/masking/`.
+Removing a preset leaves package caches, previews and existing datasets
+in place.
 
 Installation and repair use the host's uv, PyPI and PyTorch indexes and
 GitHub source archives. Build steps and dependencies may fetch additional

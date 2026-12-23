@@ -3,13 +3,24 @@
 **Go from handheld video to a 3D reconstruction in minutes.** FeedForward
 estimates where the camera was for each frame, builds a point cloud and
 exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
-Studio. Start with one video, multiple overlapping clips of the same scene or ordered photos.
+Studio. Start with one or more overlapping videos, [stitched 360 footage](SETUP.md#360-video)
+or ordered photos of the same scene.
+
+**New in 1.3.0** · [360 videos](SETUP.md#360-video) split each panorama into
+overlapping pinhole views. [Automatic masking](SETUP.md#automatic-masking)
+can exclude people from the seed cloud, depth maps and splat training.
+
+**VRAM warning** · At the same FPS, Balanced 360 extraction produces eight
+times as many images as single-lens video. A GPU that handles a regular
+clip can run out of memory much sooner in 360 mode. Start at 1 FPS, check
+the projected image count, VRAM and system RAM, then increase coverage.
 
 | Example | Model | Input views | Reconstruction and export |
 | --- | --- | ---: | ---: |
 | Office library | VGGT-Omega | 72 | 30 seconds |
 | City street | LoopMap | 120 | 29 seconds |
 | Public park | LoopMap | 240 | 2 minutes 31 seconds |
+| Street 360 | LoopMap | 180 | 1 minute 22 seconds |
 
 Measured on an RTX 4070 Ti SUPER. Times include frame preparation,
 reconstruction and dataset export. Gaussian splat training is a separate step.
@@ -20,7 +31,7 @@ street test, LoopMap inference dropped from 53.11 seconds in FeedForward 1.0.0
 to 20.97 seconds in 1.1.0. See the
 [benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
-**Version 1.2.2**. See the [installation and model setup guide](SETUP.md)
+**Version 1.3.0**. See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting. [Check system requirements](#system-requirements)
 before downloading a model.
 
@@ -44,7 +55,7 @@ https://github.com/user-attachments/assets/3fbdb879-8189-42a5-bda7-996551f5b6b8
 
 ## Examples
 
-Select a scene to watch its demo. Download the **LichtFeld project** to open
+Select a scene to see its example. Download the **LichtFeld project** to open
 the trained scene, the **PLY** for a splat viewer or the **COLMAP dataset**
 to train from the reconstructed cameras and images.
 
@@ -53,15 +64,23 @@ to train from the reconstructed cameras and images.
 | [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#office) | 72 | 18 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library-with-notices.zip) |
 | [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street) | 120 | 30 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street-with-notices.zip) |
 | [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#park) | 240 | 1 minute 54 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park-with-notices.zip) |
+| [Street 360](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street-360) | 180 | [20 seconds, silent](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-muted.mp4) | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-with-notices.zip) |
+
+Street 360 uses six side, two top and one bottom view per panorama at
+1 FPS. Detection ran only on the bottom views. Extra manual exclusions and
+privacy blur were applied separately. The public project was trained on
+redacted images. The timed reconstruction used the original clip and excludes
+privacy editing and training. See the [settings and notice](SETUP.md#street-360-example).
 
 Original footage and frames © 2026 Joshua Trapani (Draftmode25). No new
 footage license or redistribution permission is offered. Office library uses
-Meta VGGT-Omega. City street and Public park use Meta LoopMap. The FAIR
+Meta VGGT-Omega. City street, Public park and Street 360 use Meta LoopMap. The FAIR
 terms limit research materials and their results to noncommercial research.
 Treat the derived scenes and demos accordingly. Read the notices for
 [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Office-Library/MODEL_USAGE_NOTICE.txt),
-[City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/City-Street/MODEL_USAGE_NOTICE.txt)
-and [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Public-Park/MODEL_USAGE_NOTICE.txt)
+[City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/City-Street/MODEL_USAGE_NOTICE.txt),
+[Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Public-Park/MODEL_USAGE_NOTICE.txt)
+and [Street 360](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-NOTICE.txt)
 before downloading any ZIP, PLY or LichtFeld project. Keep the matching notice
 with each asset. Original release files may lack embedded notices.
 
@@ -88,7 +107,14 @@ active model is installed and run.
 
 ### Camera coverage
 
-For a room walkthrough, start with **Medium** (10 FPS, default). Use
+For **360 videos**, try **Low** (1 FPS) first. Balanced extraction produces
+six side views plus a sky and a ground view per frame. A 20-second clip gives
+up to 320 images at 2 FPS or 480 images at **Dense** (3 FPS).
+Check available system RAM and the VRAM estimate before increasing coverage.
+**Custom** lets you set 2 to 24 side views and 0 to 6 each for the top and
+bottom. The panel displays the sum, view resolution and full image budget.
+
+For regular video, start with **Medium** (10 FPS, default). Use
 **Low** (3 FPS) for slow movement, **Dense** (20 FPS) or **Ultra detailed**
 (24 FPS) for quick turns, or **Custom** (0.1 to 60 FPS) for your own rate.
 FeedForward matches the frame limit to the clip length and FPS. It flags
@@ -121,6 +147,25 @@ Raise the minimum if blurry images remain. Lower it or disable filtering if
 you lose useful views, especially on plain walls. Resolution, texture and
 noise affect the score. Compare a short clip from the same camera before
 applying a threshold to a long walkthrough.
+
+### Automatic masking
+
+**Automatic masking** opens and switches on when you select **360 videos**.
+Other sources start with masking off and the section collapsed. Choose a
+person detector under **Mask model**. In **Setup**, select **Masking** in
+the **Method** menu for downloads, removal and licenses.
+The CPU masking worker exits before reconstruction.
+
+| Preset | Model | Download |
+| --- | --- | --- |
+| Lightweight | PP-HumanSeg INT8 BQ | 1.73 MB |
+| Balanced | PP-HumanSeg FP32 | 6.16 MB |
+| Detailed | SAM 2.1 Tiny with PP-HumanSeg prompts | 155.91 MB + 6.16 MB and a separate runtime |
+
+For a 360 camera on a pole, try **Detect only in bottom views** to limit
+detection to people below the camera. Check the red overlay in
+**Preview masks**. Source photos still show people. See the
+[masking guide](SETUP.md#automatic-masking) for existing datasets.
 
 ### Model quality
 
@@ -171,7 +216,7 @@ for platform limits, experimental devices and setup details.
    ```
 
 2. Load **Feed Forward**, select a backend in **Reconstruct**, then choose
-   **Video**, **Multiple videos** or **Image folder** and an output folder. Start with **Balanced**.
+   **Single video**, **Multiple videos**, **360 videos** or **Image folder** and an output folder. Start with **Balanced**.
 3. Acknowledge LingBot 2 restrictions in **Setup** before first use.
    For either LingBot model, **Extract, Reconstruct & Load** installs missing
    packages and fetches the public checkpoint automatically. For LoopMap or
@@ -238,6 +283,9 @@ change your GPL rights. The GPL grants no additional model or footage rights.
 * Meta VGGT-Omega and LoopMap restrict use of the materials **and their
   outputs and results** to noncommercial research. Follow the FAIR Acceptable
   Use Policy and acknowledge the research materials in relevant publications.
+* The optional PP-HumanSeg and SAM 2.1 Tiny masking files are Apache-2.0.
+  Those terms do not change the restrictions of your reconstruction model.
+  See [masking sources and revisions](THIRD_PARTY_NOTICES.md#optional-masking-downloads).
 
 Review [third-party terms](THIRD_PARTY_NOTICES.md) and **Setup > Licenses
 and notices** before choosing a model. A local acknowledgement cannot

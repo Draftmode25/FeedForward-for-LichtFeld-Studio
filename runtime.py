@@ -17,18 +17,24 @@ from .installer import interpreter, DependencyCheckError
 from .privacy import redact
 
 
-def probe_worker_video(key, video):
+def probe_worker_video(key, video, dimensions=None):
     """Try the installed worker's OpenCV without loading native modules in the editor."""
     python = interpreter(key)
     if not python.is_file():
         return None, None
     try:
         result = subprocess.run(
-            [str(python), "-I", "-X", "utf8", str(Path(__file__).with_name("worker.py")), "probe"],
+            [str(python), "-I", "-X", "utf8", str(Path(__file__).with_name("worker.py")),
+             "probe-size" if dimensions is not None else "probe"],
             input=json.dumps(str(video)), text=True, capture_output=True, check=True, timeout=15,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        duration, native = json.loads(result.stdout)
+        info = json.loads(result.stdout)
+        if dimensions is not None:
+            duration, native, size = info
+            dimensions[:] = size
+        else:
+            duration, native = info
         return duration, native
     except (ValueError, OSError, subprocess.SubprocessError):
         return None, None

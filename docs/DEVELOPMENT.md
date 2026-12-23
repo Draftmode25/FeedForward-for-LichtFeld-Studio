@@ -29,6 +29,31 @@ kept for upgrades. There is no installation-time import of Torch in the GUI.
    units. The panel configures SSI depth and normals and waits for scene
    import before applying viewport settings. Training remains manual.
 
+For **360 videos**, `panorama.py` expands retained panoramas in clip, frame,
+then yaw order, followed by top and bottom cameras for each frame. The worker
+caches remaps per source resolution for the job. `pano_views_per_frame`
+is the sum of `pano_count`, `pano_top` and `pano_bottom`. Legacy jobs with
+vertical views default to one at each end. Multiple cameras at an end
+have evenly spaced yaw and a pitch of +60° or -60°. Use
+`rig.cameras` for the intrinsics of each view. The legacy `rig.known_K_px`
+describes the side views. Auto-leveling uses only those side cameras.
+Depth support checks compare matching directions across sampled frames.
+The frame budget applies before splitting and memory estimates include every
+projected view. After optional refinement, the rig fit removes each known
+view-to-rig rotation from the camera-to-world rotation and projects the mean
+onto SO(3) with a determinant-corrected SVD. With the constraint enabled,
+the depth-grid intrinsics become `T @ K_pinhole`. Camera-Z stays pixel-aligned
+and export recomputes world points. Keep calibration diagnostics in the
+original pinhole image grid. After masking, the exporter compares valid
+same-frame rays in overlapping side and pole cameras. It rotates the
+side rays into each pole's axes before comparing camera-Z values. A
+median log scale per direction limits the influence of large surfaces.
+Only apply a scale with multiple agreeing directions and a substantial
+residual improvement. Both the seed cloud and TIFFs use the resulting
+depths. The `pole_depth_alignment` report prevents reapplying corrections
+when creating masked copies. Bump `DEPTH_ALIGNMENT_VERSION` if this
+algorithm changes to invalidate cached constrained reconstructions.
+
 ## Model setup worker
 
 `model_access.py` runs in a fresh process per action. The Hub client is

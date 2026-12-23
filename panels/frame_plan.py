@@ -12,6 +12,10 @@ from ..backends import estimate_gib
 def required_views(duration, fps, native):
     if not duration or not 0.1 <= fps <= 60:
         return None
+    if isinstance(native, tuple):
+        # Each clip is sampled and rounded separately before splitting panoramas.
+        counts = [required_views(length, fps, rate) for length, rate in native]
+        return sum(counts) if counts and all(counts) else None
     # Avoid an extra frame from floating point noise at exact boundaries.
     return max(1, ceil(duration * min(fps, native or fps) - 1e-8))
 
@@ -55,16 +59,18 @@ def memory_warning(options, count, hardware):
     return ""
 
 
-def suggested_rate(options, count, minimum, duration, hardware):
-    """Find the highest lower FPS under the estimate, including streaming models' plateaus."""
-    if not duration or count <= minimum or memory_warning(options, minimum, hardware):
+def suggested_rate(options, minimum, duration, native, fps, views_per_frame, hardware):
+    """Find a lower rate using the same per-clip limits and projection count as the preview."""
+    if not duration or not 0.1 < fps <= 60:
         return None
-    low, high = minimum, count
+    # Search in hundredths of an FPS, matching the Custom field's precision.
+    low, high = 9, ceil(fps * 100)
     while low + 1 < high:
         mid = (low + high) // 2
-        if memory_warning(options, mid, hardware):
+        frames = required_views(duration, mid / 100, native)
+        if not frames or memory_warning(options, frames * views_per_frame, hardware):
             high = mid
         else:
             low = mid
-    rate = matching_fps(duration, low)
-    return rate if rate and duration * rate >= minimum else None
+    frames = required_views(duration, low / 100, native)
+    return low / 100 if frames and frames * views_per_frame >= minimum else None

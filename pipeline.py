@@ -9,6 +9,7 @@ import gc
 import hashlib
 import importlib
 import json
+import re
 from pathlib import Path
 import tempfile
 from time import monotonic
@@ -79,14 +80,20 @@ def _intact(path, record, cancel):
         if cancel is not None and cancel.is_set():
             raise InterruptedError()
         name = f"frame_{index:06d}.jpg"
+        if record.get("settings", {}).get("panorama"):
+            name = row["image"]
+            if not re.fullmatch(r"video_\d{3,}_frame_\d{6,}_view_\d{2}\.jpg", name):
+                return False
         if name != row["image"] or digest(path / "images" / name) != row["sha256"]:
             return False
+        if record.get("masking"):
+            mask = Path(name).stem + ".png"
+            if digest(path / "masks" / mask) != record["mask_hashes"][mask]:
+                return False
     return len(list((path / "depths").glob("*.tiff"))) == record["depth_maps"]
 
 
 def destination(parent, name, fingerprint, fresh, cancel=None):
-    import re
-
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "reconstruction"
     if Path(name).is_reserved():
         name = "_" + name
@@ -168,21 +175,38 @@ def prepare_model(settings, cancel, progress):
         raise RuntimeError(result["message"])
 
 
-def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
+def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_peaks=None) -> Path:
     from .colmap import export_colmap, validate_views
 
     start = monotonic()
     validate(settings)
+    if settings.get("auto_mask"):
+        from .masking import metadata, validate as validate_masks
+        validate_masks(settings["auto_mask"])
+        settings = dict(settings, masking_revision=metadata(settings["auto_mask"]))
+    panoramic = settings.get("panorama", False)
+    if panoramic:
+        from .panorama import DEFAULTS, DEPTH_ALIGNMENT_VERSION, POLE_FOV, fit_rig, split_frames, view_count
+
+        # Include the full layout in the fingerprint so old ring-only jobs cannot be reused.
+        settings = {**DEFAULTS, **settings, "pano_views_per_frame": view_count(settings),
+                    "pano_pole_fov": POLE_FOV}
+        if settings["pano_rig"]:
+            settings["pano_depth_alignment"] = DEPTH_ALIGNMENT_VERSION
     spec = MODELS[settings["backend"]]
     require_ack(spec)
     source = settings["input_path"]
+    if not source:
+        raise ValueError("Choose an input first.")
     first = Path(source[0] if isinstance(source, list) else source).expanduser()
     parent = Path(settings["output_dir"]).expanduser().resolve()
     parent.mkdir(parents=True, exist_ok=True)
     fingerprint = signature(settings)
     name = first.name if settings["input_is_images"] else first.stem
-    if isinstance(source, list):
+    if isinstance(source, list) and (not panoramic or len(source) > 1):
         name += f"_combined_{len(source)}_clips"
+    if panoramic:
+        name += "_360"
     output = destination(parent, name, fingerprint, settings.get("fresh", False), cancel)
     if output.exists():
         progress(0.99, "Opening matching reconstruction")
@@ -193,23 +217,33 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
     ids = []
     with tempfile.TemporaryDirectory(prefix=".feedforward-", dir=staging or parent) as folder:
         stage = Path(folder)
+        clips = [] if panoramic else None
+        count = settings["pano_views_per_frame"] if panoramic else 1
+        minimum = (spec.minimum + count - 1) // count
         frames = extract_frames(
             source,
-            stage / "images",
+            stage / ("panoramas" if panoramic else "images"),
             is_image_dir=settings["input_is_images"],
             fps=settings.get("fps", 3.0),
             blur_filter=settings.get("blur_filter", False),
             blur_threshold=settings.get("blur_threshold", 50.0),
             max_frames=settings["max_frames"],
-            minimum=spec.minimum,
+            minimum=minimum,
             adaptive=settings.get("adaptive", False),
             source_ids=ids,
+            clip_indices=clips,
             cancel=cancel,
-            progress=progress,
+            progress=(lambda f, m: progress(f * 0.8, m)) if panoramic else progress,
         )
         if cancel.is_set():
             raise InterruptedError()
         public_keys = PUBLIC_SETTINGS.union(spec.profiles)
+        if panoramic:
+            import shutil
+
+            frames, ids = split_frames(frames, ids, clips, stage / "images", settings, cancel, progress)
+            shutil.rmtree(stage / "panoramas")
+            public_keys = public_keys.union(DEFAULTS, {"panorama", "pano_views_per_frame", "pano_pole_fov"})
         settings_public = {
             k: redact(v) if isinstance(v, str) else v
             for k, v in settings.items()
@@ -225,6 +259,18 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
             image_count=len(frames),
             refinement=None,
         )
+        if settings.get("auto_mask"):
+            from .runtime import run_worker
+            # Separate process so neither a SAM runtime nor its memory survives into inference.
+            job = dict(settings, mask_action="generate", output_dir=str(stage),
+                       mask_frames=[p.name for p in frames],
+                       mask_clips=[s.split(":", 1)[0] if isinstance(source, list) else "" for s in ids])
+            masks = run_worker(job, cancel, lambda f, m: progress(0.20 + 0.10*f, m))
+            settings = dict(settings, training_masks=str(masks), mask_dir="")
+            metrics.update(masked=True, masking=metadata(settings["auto_mask"]),
+                           mask_hashes={p.name: digest(p) for p in masks.glob("*.png")})
+            original_progress = progress
+            progress = lambda f, m: original_progress(0.30 + (f - 0.20)*0.875, m)
         result = infer(frames, settings, cancel, progress, metrics)
         if cancel.is_set():
             raise InterruptedError()
@@ -237,7 +283,13 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
 
             metrics["refinement"] = refine(views, cancel, progress)
             validate_views(views, frames)
-        metrics["trajectory"] = trajectory(views)
+        if panoramic:
+            metrics["rig"] = fit_rig(views, settings, cancel, progress)
+            validate_views(views, frames)
+        trajectory_views = views[::count] if panoramic and settings["pano_rig"] else views
+        metrics["trajectory"] = trajectory(trajectory_views) if len(trajectory_views) > 1 else dict(
+            median_step=0.0, max_step=0.0, possible_jumps=[], stationary=True
+        )
         export_colmap(stage, result, settings, cancel, progress, metrics)
         metrics["sparse_hashes"] = {n: digest(stage / "sparse/0" / n) for n in SPARSE_FILES}
         metrics["frames"] = [
@@ -252,8 +304,14 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None) -> Path:
             for v in views
         ]
         metrics["model_usage"] = usage(spec, settings.get("checkpoint"))
-        (stage / "MODEL_USAGE_NOTICE.txt").write_text(notice(metrics["model_usage"]), encoding="utf8")
+        text = notice(metrics["model_usage"])
+        if settings.get("auto_mask"):
+            from .masking import usage_notice
+            text += usage_notice(settings["auto_mask"])
+        (stage / "MODEL_USAGE_NOTICE.txt").write_text(text, encoding="utf8")
         metrics["duration_seconds"] = monotonic() - start
+        if memory_peaks:
+            metrics["system_peak"] = memory_peaks.copy()
         (stage / "feedforward.json").write_text(
             json.dumps(metrics, indent=2, allow_nan=False), encoding="utf8"
         )

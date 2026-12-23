@@ -6,6 +6,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 
@@ -16,6 +17,10 @@ def read_run(root):
         raise ValueError(f"Incomplete manifest in {root.name}")
     for i, row in enumerate(frames, 1):
         p = root / "images" / f"frame_{i:06d}.jpg"
+        if report.get("settings", {}).get("panorama"):
+            if not re.fullmatch(r"video_\d{3,}_frame_\d{6,}_view_\d{2}\.jpg", row["image"]):
+                raise ValueError("Invalid 360 image name")
+            p = root / "images" / row["image"]
         if row["image"] != p.name or hashlib.sha256(p.read_bytes()).hexdigest() != row["sha256"]:
             raise ValueError(f"Training frame changed: {p}")
     return report
