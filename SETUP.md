@@ -285,6 +285,17 @@ equirectangular clips of the same location. The panel warns about dimensions
 other than 2:1. Check the projection before continuing. Raw dual-fisheye
 footage needs stitching in the camera software first.
 
+LoopMap, VGGT-Omega and both LingBot-Map versions take the projected
+views. In a six-panorama Street 360 test on an RTX 4070 Ti SUPER, all
+four exported 54 cameras. We used Balanced model quality for LoopMap
+and VGGT-Omega and Fast for both LingBot versions. LoopMap gave the
+closest agreement between overlapping depth maps in that test.
+With LingBot-Map 1.0, start with a short clip and Fast model quality.
+LingBot-Map 2.0 exported the
+first bottom camera without a depth map at a confidence threshold of
+1.5. A lower threshold can admit unreliable geometry. Inspect the ground
+and camera path before training.
+
 **360 footage can exhaust GPU memory faster than single-lens video.**
 At the same sampling rate, a standard video produces one image per frame.
 Each 360 panorama produces as many images as the combined number of side,
@@ -613,12 +624,20 @@ the original reconstruction's poses and depths with reprojected redacted
 photos, extra exclusions and a rebuilt seed cloud. Reconstructing the
 blurred video can yield different poses and depth estimates.
 
-The public splat was trained on those redacted images in LichtFeld Studio
-0.5.5-dev (a323c6c48), using MRNF with a 0.4 step multiplier, 12,000
-iterations, a two-million-Gaussian cap, Ignore masks, full image resolution
-and SSI-depth supervision. Extract the COLMAP ZIP beside the project and
-relink the dataset folder if prompted. Review the
-[Street 360 notice](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-NOTICE.txt)
+The **Original-Masked** LichtFeld project and PLY contain the original
+splat trained on unblurred views using Ignore masks. Masking can miss
+people. Treat the 3D scene as potentially identifiable. The video and the
+180 downloadable JPEGs retain their privacy blur. The project has a
+redacted thumbnail and references external photos. It includes no original
+JPEGs. The public COLMAP folder can be used for viewing and further work,
+but retraining on it will differ from training on the original images.
+
+LichtFeld Studio 0.5.5-dev (a323c6c48) used MRNF, 12,000 iterations,
+a step multiplier of 1.0, a two-million-Gaussian cap, full resolution
+and SSI-depth supervision. Extract the ZIP beside the project and relink
+to `Street-360-COLMAP` if prompted. The earlier unsuffixed project and
+PLY on the examples release were trained on blurred images. Review the
+[Street 360 notice](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked-NOTICE.txt)
 and the included FAIR agreement before use. Noncommercial research only.
 
 ## Geometry and training

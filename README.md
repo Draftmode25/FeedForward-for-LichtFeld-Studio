@@ -37,9 +37,8 @@ before downloading a model.
 
 ## From video to Gaussian splat
 
-The following examples show the camera path as the COLMAP point cloud builds up and then showcases 
-the trained splat in LichtFeld Studio. Each 22-second demo replays
-the finished reconstruction in capture order.
+Each 22-second demo replays a finished reconstruction in capture order,
+then follows a virtual camera through the trained Gaussian splat.
 
 ### Office library · VGGT-Omega
 
@@ -53,6 +52,12 @@ https://github.com/user-attachments/assets/966e4c15-50a1-42d5-8d08-8622f8dded9c
 
 https://github.com/user-attachments/assets/3fbdb879-8189-42a5-bda7-996551f5b6b8
 
+### Street 360 · LoopMap
+
+[![Watch the Street 360 fly-through. A sphere follows the camera path through the reconstructed street.](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Street-360/wide-poster.jpg)](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street-360)
+
+[Watch the 22-second Street 360 demo](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Street-360/widescreen.mp4)
+
 ## Examples
 
 Select a scene to see its example. Download the **LichtFeld project** to open
@@ -64,13 +69,13 @@ to train from the reconstructed cameras and images.
 | [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#office) | 72 | 18 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Office-Library-with-notices.zip) |
 | [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street) | 120 | 30 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/City-Street-with-notices.zip) |
 | [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#park) | 240 | 1 minute 54 seconds | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park-with-notices.zip) |
-| [Street 360](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street-360) | 180 | [20 seconds](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-muted.mp4) | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-with-notices.zip) |
+| [Street 360](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/#street-360) | 180 | [20 seconds](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-muted.mp4) | [LichtFeld](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked.licht) · [PLY](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked.ply) · [COLMAP](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked-COLMAP.zip) |
 
-Street 360 uses six side, two top and one bottom view per panorama at
-1 FPS. Detection ran only on the bottom views. Extra manual exclusions and
-privacy blur were applied separately. The public project was trained on
-redacted images. The timed reconstruction used the original clip and excludes
-privacy editing and training. See the [settings and notice](SETUP.md#street-360-example).
+Street 360 uses six side views, two top views and one bottom view per
+panorama at 1 FPS. The **Original-Masked** project and PLY were trained on
+the original views with exclusion masks. They may still show people.
+The silent video and all 180 downloadable COLMAP photos have privacy blur.
+See the [settings and notice](SETUP.md#street-360-example).
 
 Original footage and frames © 2026 Joshua Trapani (Draftmode25). No new
 footage license or redistribution permission is offered. Office library uses
@@ -80,7 +85,7 @@ Treat the derived scenes and demos accordingly. Read the notices for
 [Office library](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Office-Library/MODEL_USAGE_NOTICE.txt),
 [City street](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/City-Street/MODEL_USAGE_NOTICE.txt),
 [Public park](https://draftmode25.github.io/FeedForward-for-LichtFeld-Studio/Public-Park/MODEL_USAGE_NOTICE.txt)
-and [Street 360](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-NOTICE.txt)
+and [Street 360](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-Original-Masked-NOTICE.txt)
 before downloading any ZIP, PLY or LichtFeld project. Keep the matching notice
 with each asset. Original release files may lack embedded notices.
 
