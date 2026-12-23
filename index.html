@@ -30,11 +30,11 @@ button{background:#9fdec8;color:#101618;font:inherit;border:0;padding:.5em 1em;c
 summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 @media(max-width:650px){.grid{grid-template-columns:1fr}nav,.links{gap:.8em}body{font-size:16px}.pair{gap:7px}}
 </style>
-<nav><strong>FeedForward / LichtFeld Studio</strong><div class="links"><a href="#office">Office</a><a href="#street">Street</a><a href="#park">Public park</a><a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio">GitHub</a></div></nav>
+<nav><strong>FeedForward / LichtFeld Studio</strong><div class="links"><a href="#office">Office</a><a href="#street">Street</a><a href="#park">Public park</a><a href="#street-360">Street 360</a><a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio">GitHub</a></div></nav>
 <main><h1>From video to Gaussian splat</h1>
-<p>Follow the red camera path through each reconstruction. Compare the original frames with the trained splat, then download the scene to explore it in LichtFeld Studio.</p>
+<p>Explore the original camera paths, compare renders and download trained scenes. The Street 360 example also includes a silent, privacy-blurred panorama video.</p>
 
-<p>Original footage and frames © 2026 Joshua Trapani (Draftmode25). No new permission to redistribute footage is granted. These experimental model outputs and derived scenes are for noncommercial research. Acknowledge the Meta materials in research publications. The GPL-3.0-or-later license for original FeedForward code in 1.2.0 grants no rights to these assets. Earlier software releases retain their own terms. The 1.1.1 proposal mentioned inside the archives shipped as 1.2.0. Check accuracy independently, including scale, poses and geometry.</p>
+<p>Original footage and frames © 2026 Joshua Trapani (Draftmode25). No new permission to redistribute footage is granted. These experimental model outputs and derived scenes are for noncommercial research. Acknowledge the Meta materials in research publications. The GPL-3.0-or-later license for original FeedForward code since 1.2.0 grants no rights to these assets. Earlier software releases retain their own terms. The 1.1.1 proposal mentioned inside the archives shipped as 1.2.0. Check accuracy independently, including scale, poses and geometry.</p>
 <section id="office">
 <small>EXAMPLE 01 &nbsp; / &nbsp; VGGT-Omega</small>
 <h2>Office library</h2>
@@ -108,6 +108,21 @@ summary{cursor:pointer;color:#9fdec8;padding:10px 0}
 <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park.ply">Splat PLY (1.24 GB)</a>
 <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Public-Park-with-notices.zip">COLMAP dataset (584 MB)</a>
 </div></section>
+<section id="street-360">
+<small>EXAMPLE 04 &nbsp; / &nbsp; LOOPMAP + PP-HUMANSEG</small>
+<h2>Street 360</h2>
+<p>A handheld 360 walk through a cobbled street and covered passage. Each of the 20 sampled panoramas produced six side views, two top views and one bottom view. Reconstruction and export took 82 seconds on an RTX 4070 Ti SUPER.</p>
+<figure><video style="aspect-ratio:2/1" controls muted playsinline preload="none" poster="Street-360/poster.jpg" src="Street-360/preview.mp4"></video>
+<figcaption>Silent equirectangular preview with privacy blur. The downloadable 4K clip has no audio stream.</figcaption></figure>
+<div class="links" style="margin-top:1.2em">
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-muted.mp4">4K video (193 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.licht">LichtFeld project (683 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.ply">Splat PLY (496 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360-with-notices.zip">COLMAP dataset (169 MB)</a>
+<a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/examples-v1/Street-360.sha256">Checksums</a></div>
+<p>PP-HumanSeg ran only on bottom views. Additional manual exclusions and privacy blur were separate steps. The public splat used the original camera estimates with 180 redacted training images and masked depths. MRNF training ran for 12,000 iterations with two million Gaussians.</p>
+<p><strong>Noncommercial research only.</strong> Read the <a href="Street-360/MODEL_USAGE_NOTICE.txt">model and footage notice</a>, <a href="https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE">FAIR terms and policy</a> and <a href="https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/main/SETUP.md#street-360-example">training settings</a>. Keep the notice with each download.</p>
+</section>
 </main>
 <footer><h2>Reproduce the examples</h2>
 <p>Open a .licht project in LichtFeld Studio or extract the ZIP to load its images, camera poses, points and depth maps. The office and street projects used build 13917aac5 of LichtFeld Studio 0.5.5-dev. Each archive includes the reconstruction settings in feedforward.json.</p>

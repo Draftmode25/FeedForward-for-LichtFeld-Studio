@@ -1,0 +1,38 @@
+FeedForward model usage
+
+Backend: loopmap
+Model: LoopMap
+Code revision: 7b8a2a7762b6545a3fb1912db3787881d6349a1a
+Checkpoint revision: 62fda9617533dc0da792a8ac0062b5fb86dfd051
+License: FAIR Noncommercial Research License v1
+License URL: https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE
+Model card: https://huggingface.co/facebook/loopmap/tree/62fda9617533dc0da792a8ac0062b5fb86dfd051
+Model terms URL: https://huggingface.co/facebook/loopmap/blob/main/LICENSE
+Restrictions: Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads.
+Terms reference: https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/blob/main/THIRD_PARTY_NOTICES.md
+Attribution: LoopMap by Meta Platforms, Inc. and affiliates, using VGGT-Omega and a DINOv3 encoder. Acknowledge LoopMap and applicable VGGT-Omega and DINOv3 materials in relevant research publications.
+Component terms: FAIR-Noncommercial-Research-License-v1.txt, DINOv3-License.txt
+FAIR policy: https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE
+Redistribution: Distribute covered FAIR materials and derivatives only under the agreement and provide a copy. Review rights before sharing results.
+FeedForward version: 1.3.0
+Scope: GPL-3.0-or-later covers original FeedForward code only. No automatic license or ownership claim over inputs or datasets. Keep this notice with downstream exports.
+Warning: Experimental. Geometry, scale and poses may be wrong. Expect artifacts, possible failures and data loss. Keep backups. Independently validate before precision or safety-critical use. Model prohibitions still apply.
+Checkpoint source: official Hub or verified cache
+
+Person masking using Balanced (PP-HumanSeg FP32)
+PP-HumanSeg by PaddlePaddle Authors, distributed by OpenCV.
+https://huggingface.co/opencv/human_segmentation_pphumanseg/tree/e876e63603f6c65c1a22576bfd5fc7c07ecf9eb9
+Masking model files are Apache-2.0. Reconstruction terms still apply.
+Training masks do not obscure people in source photographs. Review before sharing.
+
+Street 360 research example
+Original footage and derived frames copyright 2026 Joshua Trapani (Draftmode25).
+No separate footage license or redistribution permission is granted.
+The source clip provided here is silent and has privacy blur baked into the video.
+All photographs for this public dataset were sampled from the redacted clip.
+No original audio is provided. Do not attempt to identify people in the scene.
+Use the example for noncommercial research only under applicable Meta FAIR
+terms and the Acceptable Use Policy. Keep this notice with the video, COLMAP
+dataset, PLY and LichtFeld project. See the full agreements in LICENSES.
+Person detection was restricted to bottom views during reconstruction.
+Manual exclusions and privacy redaction are separate publication steps.
