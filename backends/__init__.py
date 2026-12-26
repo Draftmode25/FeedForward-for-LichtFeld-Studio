@@ -268,7 +268,18 @@ def validate(s):
         from ..panorama import validate_panorama, view_count
 
         validate_panorama(s)
-        if s["max_frames"] * view_count(s) < spec.minimum:
+        regular = 0
+        if "panorama_clips" in s:
+            clips, source = s["panorama_clips"], s.get("input_path")
+            if (not isinstance(source, list) or not isinstance(clips, list)
+                    or not 0 < len(clips) < len(source)
+                    or any(type(i) is not int or not 1 <= i <= len(source) for i in clips)
+                    or len(set(clips)) != len(clips)):
+                raise ValueError("Add at least one regular video and one stitched 360 video.")
+            if s["max_frames"] < len(source):
+                raise ValueError("Allow at least one frame per clip.")
+            regular = len(source) - len(clips)
+        if (s["max_frames"] - regular) * view_count(s) + regular < spec.minimum:
             raise ValueError(f"{spec.name} needs at least {spec.minimum} projected images.")
     elif s["max_frames"] < spec.minimum:
         raise ValueError(f"{spec.name} needs at least {spec.minimum} frames in this plugin.")

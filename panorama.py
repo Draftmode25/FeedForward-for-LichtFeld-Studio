@@ -3,6 +3,7 @@
 
 """Stitched panorama projection and optional common-center camera fitting."""
 
+import re
 from math import cos, radians, sin, tan
 
 
@@ -10,6 +11,32 @@ DEFAULTS = dict(pano_count=6, pano_top=1, pano_bottom=1, pano_fov=90.0, pano_pit
 # A 90° square at the pole can miss the gaps between the six side cameras.
 POLE_FOV = 110.0
 DEPTH_ALIGNMENT_VERSION = 1
+VIDEO_FRAME_NAME = re.compile(r"video_(\d{3,})_frame_\d{6,}(?:_view_(\d{2}))?\.jpg")
+
+
+def image_groups(paths, options, count):
+    """Yield ordered slices and identify the slices that belong to a 360 rig."""
+    if "panorama_clips" not in options:
+        for start in range(0, len(paths), count):
+            yield slice(start, start + count), bool(options.get("panorama"))
+        return
+    panoramic_clips = set(options["panorama_clips"])
+    start = 0
+    while start < len(paths):
+        match = VIDEO_FRAME_NAME.fullmatch(paths[start].name)
+        if not match:
+            raise ValueError("Invalid mixed video frame name.")
+        panoramic = int(match[1]) in panoramic_clips
+        end = start + (count if panoramic else 1)
+        stem = paths[start].stem.rsplit("_view_", 1)[0]
+        if panoramic:
+            expected = [f"{stem}_view_{i:02d}.jpg" for i in range(1, count + 1)]
+            if [p.name for p in paths[start:end]] != expected:
+                raise ValueError("Incomplete 360 camera group in mixed videos.")
+        elif match[2]:
+            raise ValueError("Unexpected 360 view in a regular video.")
+        yield slice(start, end), panoramic
+        start = end
 
 
 def _pole_overlap(side, pole):
@@ -147,34 +174,46 @@ def split_frames(frames, ids, clips, output, options, cancel, progress):
     output.mkdir()
     count = options["pano_count"]
     maps = {}
+    warned_clips = set()
     paths, sources = [], []
     per_clip = {}
+    panoramic_clips = options.get("panorama_clips")
     for n, (path, source, clip) in enumerate(zip(frames, ids, clips, strict=True)):
         if cancel.is_set():
             raise InterruptedError()
+        per_clip[clip] = per_clip.get(clip, 0) + 1
+        stem = f"video_{clip:03d}_frame_{per_clip[clip]:06d}"
+        if panoramic_clips is not None and clip not in panoramic_clips:
+            target = output / f"{stem}.jpg"
+            path.rename(target)
+            paths.append(target)
+            sources.append(source)
+            progress(0.16 + 0.04 * (n + 1) / len(frames), f"Preparing source frame {n + 1}/{len(frames)}")
+            continue
         image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise ValueError(f"Cannot decode panorama {path.name}")
         height, width = image.shape[:2]
+        if width != height * 2 and clip not in warned_clips:
+            warned_clips.add(clip)
+            progress(0.16 + 0.04 * n / len(frames),
+                     f"Warning: clip {clip} is {width} x {height}. Expected a 2:1 panorama.")
         if (width, height) not in maps:
-            if width != height * 2:
-                progress(0.16, f"Warning: clip {clip} is {width} x {height}. Expected a 2:1 panorama.")
             maps[width, height] = projection_maps(width, height, options["pano_size"],
                                                   options["pano_fov"], options["pano_pitch"], count,
                                                   options.get("pano_top", 1), options.get("pano_bottom", 1))
-        per_clip[clip] = per_clip.get(clip, 0) + 1
         for index, (mx, my) in enumerate(maps[width, height], 1):
             if cancel.is_set():
                 raise InterruptedError()
             tile = cv2.remap(image, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
-            target = output / f"video_{clip:03d}_frame_{per_clip[clip]:06d}_view_{index:02d}.jpg"
+            target = output / f"{stem}_view_{index:02d}.jpg"
             ok, encoded = cv2.imencode(".jpg", tile, [cv2.IMWRITE_JPEG_QUALITY, 95])
             if not ok:
                 raise RuntimeError(f"Failed to encode {target.name}")
             encoded.tofile(target)
             paths.append(target)
             sources.append(f"{source}#view={index}")
-        progress(0.16 + 0.04 * (n + 1) / len(frames), f"Projected panorama {n + 1}/{len(frames)}")
+        progress(0.16 + 0.04 * (n + 1) / len(frames), f"Preparing source frame {n + 1}/{len(frames)}")
     return paths, sources
 
 

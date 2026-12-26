@@ -3,11 +3,12 @@
 **Go from handheld video to a 3D reconstruction in minutes.** FeedForward
 estimates where the camera was for each frame, builds a point cloud and
 exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
-Studio. Start with one or more overlapping videos, [stitched 360 footage](SETUP.md#360-video)
-or ordered photos of the same scene.
+Studio. Start with regular video, [stitched 360 footage](SETUP.md#360-video),
+a mix of both, or ordered photos of the same scene.
 
-**New in 1.3.0** · [360 videos](SETUP.md#360-video) split each panorama into
-overlapping pinhole views. [Automatic masking](SETUP.md#automatic-masking)
+**New in 3.1.0** · Use [Mixed videos](SETUP.md#mixed-regular-and-360-videos)
+to combine regular and stitched 360 clips in one COLMAP dataset.
+[Automatic masking](SETUP.md#automatic-masking)
 can exclude people from the seed cloud, depth maps and splat training.
 
 **VRAM warning** · At the same FPS, Balanced 360 extraction produces eight
@@ -31,7 +32,7 @@ street test, LoopMap inference dropped from 53.11 seconds in FeedForward 1.0.0
 to 20.97 seconds in 1.1.0. See the
 [benchmark report](https://github.com/Draftmode25/FeedForward-for-LichtFeld-Studio/releases/download/v1.1.0/LoopMap-1.1.0-tests.md).
 
-**Version 1.3.0**. See the [installation and model setup guide](SETUP.md)
+See the [installation and model setup guide](SETUP.md)
 for screenshots, access requests and troubleshooting. [Check system requirements](#system-requirements)
 before downloading a model.
 
@@ -110,7 +111,7 @@ active model is installed and run.
 
 ### Camera coverage
 
-For **360 videos**, try **Low** (1 FPS) first. Balanced extraction produces
+For **360 videos** or **Mixed videos**, try **Low** (1 FPS) first. Balanced 360 extraction produces
 six side views plus a sky and a ground view per frame. A 20-second clip gives
 up to 320 images at 2 FPS or 480 images at **Dense** (3 FPS).
 Check available system RAM and the VRAM estimate before increasing coverage.
@@ -153,7 +154,7 @@ applying a threshold to a long walkthrough.
 
 ### Automatic masking
 
-**Automatic masking** opens and switches on when you select **360 videos**.
+**Automatic masking** opens and switches on for **360 videos** and **Mixed videos**.
 Other sources start with masking off and the section collapsed. Choose a
 person detector under **Mask model**. In **Setup**, select **Masking** in
 the **Method** menu for downloads, removal and licenses.
@@ -219,7 +220,7 @@ for platform limits, experimental devices and setup details.
    ```
 
 2. Load **Feed Forward**, select a backend in **Reconstruct**, then choose
-   **Single video**, **Multiple videos**, **360 videos** or **Image folder** and an output folder. Start with **Balanced**.
+   **Single video**, **Multiple videos**, **360 videos**, **Mixed videos (regular + 360)** or **Image folder** and an output folder. Start with **Balanced**.
 3. Acknowledge LingBot 2 restrictions in **Setup** before first use.
    For either LingBot model, **Extract, Reconstruct & Load** installs missing
    packages and fetches the public checkpoint automatically. For LoopMap or

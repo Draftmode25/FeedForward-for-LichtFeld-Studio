@@ -328,6 +328,7 @@ def extract_frames(
     adaptive=False,
     source_ids=None,
     clip_indices=None,
+    keep_each_clip=False,
 ) -> list[Path]:
     """Write sorted frame_000001.jpg files and return their paths."""
     if not 0.1 <= fps <= 60.0:
@@ -401,10 +402,29 @@ def extract_frames(
                 progress(0.15 + 0.03 * i / max(1, len(candidates)), f"Filtering frames {i}/{len(candidates)}")
         if len(kept) < minimum:
             raise ValueError(f"This backend needs at least {minimum} usable frames; found {len(kept)}.")
+        if keep_each_clip:
+            by_clip = {}
+            for path in kept:
+                by_clip.setdefault(path.parent.name, []).append(path)
+            if len(by_clip) != len(sources):
+                missing = next(i for i in range(1, len(sources) + 1) if str(i) not in by_clip)
+                raise ValueError(f"No usable frames from clip {missing}. Try turning off blur filtering.")
+            eligible = kept
         if adaptive:
             kept = adaptive_selection(kept, limit, minimum, cancel, progress)
         else:
             kept = _evenly_spaced(kept, limit)
+        if keep_each_clip:
+            mandatory = {}
+            for path in kept:
+                mandatory.setdefault(path.parent.name, path)
+            for clip, frames in by_clip.items():
+                mandatory.setdefault(clip, frames[len(frames) // 2])
+            selected = set(mandatory.values())
+            remaining = len(kept) - len(selected)
+            if remaining > 0:
+                selected.update(_evenly_spaced([p for p in kept if p not in selected], remaining))
+            kept = [p for p in eligible if p in selected]
         if source_ids is not None:
             lookup = dict(zip(candidates, identifiers, strict=True))
             source_ids.extend(lookup[path] for path in kept)

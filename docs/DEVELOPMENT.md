@@ -29,6 +29,11 @@ kept for upgrades. There is no installation-time import of Torch in the GUI.
    units. The panel configures SSI depth and normals and waits for scene
    import before applying viewport settings. Training remains manual.
 
+In **Mixed videos**, `settings.panorama_clips` lists the one-based indices
+of the 360 clips. Regular images omit the `_view_NN` suffix. Use
+`panorama.image_groups` to distinguish single images from complete rigs.
+LoopMap pads mixed inputs to a square grid and excludes padding from depth.
+
 For **360 videos**, `panorama.py` expands retained panoramas in clip, frame,
 then yaw order, followed by top and bottom cameras for each frame. The worker
 caches remaps per source resolution for the job. `pano_views_per_frame`
@@ -36,7 +41,7 @@ is the sum of `pano_count`, `pano_top` and `pano_bottom`. Legacy jobs with
 vertical views default to one at each end. Multiple cameras at an end
 have evenly spaced yaw and a pitch of +60° or -60°. Use
 `rig.cameras` for the intrinsics of each view. The legacy `rig.known_K_px`
-describes the side views. Auto-leveling uses only those side cameras.
+describes the side views. Auto-leveling uses side cameras and regular frames.
 Depth support checks compare matching directions across sampled frames.
 The frame budget applies before splitting and memory estimates include every
 projected view. After optional refinement, the rig fit removes each known

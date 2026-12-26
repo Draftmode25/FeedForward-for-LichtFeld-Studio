@@ -4,6 +4,7 @@
 """CPU segmentation, ground-view reprojection and LichtFeld training masks."""
 
 import json
+from itertools import groupby
 from pathlib import Path
 import tempfile
 
@@ -79,6 +80,27 @@ def generate(frames, dest, settings, cancel, progress, *, clip_ids=None, old_mas
     options = settings["auto_mask"]
     validate(options)
     segment = mask_models.load(options["model"])
+    dest.mkdir()
+    if "panorama_clips" not in settings:
+        _generate_clip(frames, dest, settings, segment, cancel, progress, clip_ids, old_masks)
+        return
+
+    from .panorama import VIDEO_FRAME_NAME, image_groups
+    count = len(_layout(settings))
+    groups = list(image_groups(frames, settings, count))
+    def clip_key(item):
+        group, is_rig = item
+        return VIDEO_FRAME_NAME.fullmatch(frames[group.start].name)[1], is_rig
+
+    for (_, panoramic), slices in groupby(groups, key=clip_key):
+        ranges = [group for group, _ in slices]
+        start, end = ranges[0].start, ranges[-1].stop
+        _generate_clip(frames[start:end], dest, dict(settings, panorama=panoramic), segment, cancel,
+                       lambda f, m: progress((start + f * (end - start)) / len(frames), m), None, old_masks)
+
+
+def _generate_clip(frames, dest, settings, segment, cancel, progress, clip_ids, old_masks):
+    options = settings["auto_mask"]
     import cv2
     import numpy as np
     from PIL import Image
@@ -87,7 +109,6 @@ def generate(frames, dest, settings, cancel, progress, *, clip_ids=None, old_mas
     n = len(layout)
     if not frames or len(frames) % n:
         raise ValueError("Incomplete camera group for masking.")
-    dest.mkdir()
     radius = options["expansion"]
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius*2+1,)*2) if radius else None
     ground_maps = {}
@@ -151,7 +172,7 @@ def generate(frames, dest, settings, cancel, progress, *, clip_ids=None, old_mas
 
 def _preview(settings, stage, cancel, progress):
     from .extraction import IMAGE_EXTENSIONS
-    from .panorama import split_frames
+    from .panorama import image_groups, split_frames
     from PIL import Image, ImageOps
     import numpy as np
     import cv2
@@ -164,12 +185,25 @@ def _preview(settings, stage, cancel, progress):
         if params.get("panorama"):
             params.setdefault("pano_views_per_frame", params["pano_count"])
         settings = dict(params, auto_mask=settings["auto_mask"], mask_dir="", output_dir=settings["output_dir"])
-        start = (len(record["frames"]) // len(_layout(settings)) // 2) * len(_layout(settings))
-        frames = [path / "images" / Path(r["image"]).name for r in
-                  record["frames"][start:start+len(_layout(settings))]]
+        frames = [path / "images" / Path(r["image"]).name for r in record["frames"]]
+        if "panorama_clips" in settings:
+            groups = list(image_groups(frames, settings, len(_layout(settings))))
+            group, panoramic = groups[len(groups) // 2]
+            frames = frames[group]
+            settings.pop("panorama_clips")
+            settings["panorama"] = panoramic
+        else:
+            count = len(_layout(settings))
+            start = (len(frames) // count // 2) * count
+            frames = frames[start:start+count]
     elif settings.get("input_is_images"):
         frames = sorted(p for p in path.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS)[:1]
     else:
+        if "panorama_clips" in settings:
+            # Preview the first panorama clip so bottom-view masking is visible.
+            settings = settings.copy()
+            index = settings.pop("panorama_clips")[0]
+            path = Path(source[index - 1]).expanduser()
         capture = cv2.VideoCapture(str(path))
         try:
             capture.set(cv2.CAP_PROP_POS_FRAMES, max(0, int(capture.get(cv2.CAP_PROP_FRAME_COUNT))//2))

@@ -269,14 +269,29 @@ For LoopMap, open **Advanced model settings** and leave **Memory-efficient infer
 and **Offload to system RAM** enabled. Adaptive stopping can end the run
 before the maximum number of passes.
 
-Choose **Single video**, **Multiple videos**, **360 videos** or **Image folder** and an output folder.
+Choose **Single video**, **Multiple videos**, **360 videos**, **Mixed videos (regular + 360)** or **Image folder**, then choose an output folder.
 Use **Select video** or **Select image folder** for a single source. Use
 **Replace** to change the selection or **Remove** to clear it.
-For multiple clips, use **Add videos** and **Move up** to arrange overlapping
+For clips of the same type, use **Add videos** and **Move up** to arrange overlapping
 views of the same scene in capture order for one COLMAP dataset. Landscape capture works best
 with LingBot 2's landscape center crop. The plugin keeps the oriented
 training dimensions. Standard RGB JPEGs without rotation are copied intact.
-Other images become high-quality JPEGs. Use one aspect ratio for LoopMap.
+Other images become high-quality JPEGs. Outside mixed mode, use one aspect ratio for LoopMap.
+
+### Mixed regular and 360 videos
+
+Choose **Mixed videos (regular + 360)**. Use **Add regular videos** and
+**Add 360 videos** to label your clips, then arrange them in capture order.
+Include overlapping views between clips so the backend can align them in
+one COLMAP dataset. Both clip types share the same sampling FPS and source
+frame limit. Each regular frame contributes one image, and each 360 frame
+contributes the number shown under **360 extraction**. The image count and
+memory estimate include both.
+
+The 360 extraction settings, optional rig constraint and bottom-only
+masking apply to the 360 clips. If automatic masking is on, it still checks
+the full frame in regular clips. LoopMap uses a square inference canvas to
+fit both image shapes and exports regular frames at their original aspect ratio.
 
 ### 360 video
 
@@ -377,7 +392,7 @@ one frame limit across the whole sequence. It works
 independently of **Model quality**, which controls model-specific settings.
 Image folders keep their existing frame selection controls.
 
-| Coverage | Regular video | 360 videos | Suggested use |
+| Coverage | Regular video | 360 or mixed videos | Suggested use |
 | --- | ---: | ---: | --- |
 | Low | 3 FPS | 1 FPS | Slow movement with lots of overlap |
 | Medium | 10 FPS | 2 FPS | Default for walking through a room |
@@ -385,7 +400,8 @@ Image folders keep their existing frame selection controls.
 | Ultra detailed | 24 FPS | 4 FPS | Short, quick passes with sufficient memory |
 | Custom | 0.1 to 60 FPS | 0.1 to 60 FPS | Enter your own rate in **Frames per second** |
 
-Regular and 360 videos keep separate coverage settings during the session.
+Mixed videos use the 360 coverage setting for all clips in the sequence.
+Regular-only videos keep a separate coverage setting during the session.
 For sped-up clips, FPS refers to the exported video timeline. Check overlap
 between sampled frames, especially around turns.
 
@@ -459,8 +475,8 @@ precaution. Actual memory use depends on the model, scene and other GPU work.
 
 Where possible, **Reduce coverage** suggests a lower custom FPS that fits
 the estimate. It accounts for each clip's native frame rate and duration.
-For **360 videos**, the VRAM checks and FPS suggestion count every projected
-view per frame. You can also try **Fast** or a shorter clip. Close other GPU applications
+VRAM checks and FPS suggestions count every projected 360 view and one
+image per regular frame. You can also try **Fast** or a shorter clip. Close other GPU applications
 and use **Recheck VRAM** to refresh the reading. If memory cannot be verified
 or several NVIDIA GPUs are detected, confirm the risk manually. The estimate
 does not apply to explicitly selected CPU or non-NVIDIA LoopMap devices.
@@ -549,7 +565,7 @@ device and engine. Unavailable peak-memory counters are null.
 ## Automatic masking
 
 Install the selected backend's worker first. In **Reconstruct**, find
-**Automatic masking** below **Skip blurry frames**. Selecting **360 videos**
+**Automatic masking** below **Skip blurry frames**. Selecting **360 videos** or **Mixed videos**
 enables and expands masking. Switching to single
 video, multiple videos or an image folder disables and collapses masking.
 You can change either setting until you switch sources again.
@@ -582,7 +598,7 @@ smoothing fills video gaps where the same view in both neighboring frames
 agrees. It stops at clip boundaries.
 
 **Preview masks** shows a sample with red exclusions from the automatic
-settings. It uses the middle of the first video, the first image or a
+settings. It uses the middle of the first video (the first 360 clip in mixed mode), the first image or a
 middle frame group from a saved dataset. Check for missed people, thin
 sticks and false detections on buildings. Manual and existing masks are
 combined during processing. Masks leave training photos unchanged and

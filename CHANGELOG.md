@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.1.0 (2026-12-26)
+
+- Choose **Mixed videos (regular + 360)** to reconstruct overlapping regular
+  and stitched 360 clips of one location in a single COLMAP dataset.
+- Both clip types share a sampling rate and frame limit. VRAM estimates
+  count each regular frame once and include all projected 360 views.
+- Rig constraints and bottom-only detection apply to the 360 clips.
+  Automatic masking checks the full frame in regular clips. Optional depth
+  consistency checks stay within each clip and follow the same view direction.
+- LoopMap fits both formats on a square inference grid and preserves the
+  original proportions of regular frames in the exported dataset.
+
 ## 1.3.0 (2026-12-23)
 
 ### 360 video reconstruction

@@ -59,18 +59,22 @@ def memory_warning(options, count, hardware):
     return ""
 
 
-def suggested_rate(options, minimum, duration, native, fps, views_per_frame, hardware):
+def suggested_rate(options, minimum, duration, native, fps, views_per_frame, hardware, *, count_images=None):
     """Find a lower rate using the same per-clip limits and projection count as the preview."""
     if not duration or not 0.1 < fps <= 60:
         return None
+    def images_at(rate):
+        if count_images:
+            return count_images(rate, views_per_frame)
+        return (required_views(duration, rate, native) or 0) * views_per_frame
+
     # Search in hundredths of an FPS, matching the Custom field's precision.
     low, high = 9, ceil(fps * 100)
     while low + 1 < high:
         mid = (low + high) // 2
-        frames = required_views(duration, mid / 100, native)
-        if not frames or memory_warning(options, frames * views_per_frame, hardware):
+        images = images_at(mid / 100)
+        if not images or memory_warning(options, images, hardware):
             high = mid
         else:
             low = mid
-    frames = required_views(duration, low / 100, native)
-    return low / 100 if frames and frames * views_per_frame >= minimum else None
+    return low / 100 if low >= 10 and images_at(low / 100) >= minimum else None

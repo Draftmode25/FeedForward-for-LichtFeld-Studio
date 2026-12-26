@@ -82,7 +82,10 @@ def _intact(path, record, cancel):
         name = f"frame_{index:06d}.jpg"
         if record.get("settings", {}).get("panorama"):
             name = row["image"]
-            if not re.fullmatch(r"video_\d{3,}_frame_\d{6,}_view_\d{2}\.jpg", name):
+            from .panorama import VIDEO_FRAME_NAME
+            match = VIDEO_FRAME_NAME.fullmatch(name)
+            pano_clips = record["settings"].get("panorama_clips")
+            if not match or bool(match[2]) != (pano_clips is None or int(match[1]) in pano_clips):
                 return False
         if name != row["image"] or digest(path / "images" / name) != row["sha256"]:
             return False
@@ -185,8 +188,9 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
         validate_masks(settings["auto_mask"])
         settings = dict(settings, masking_revision=metadata(settings["auto_mask"]))
     panoramic = settings.get("panorama", False)
+    mixed = "panorama_clips" in settings
     if panoramic:
-        from .panorama import DEFAULTS, DEPTH_ALIGNMENT_VERSION, POLE_FOV, fit_rig, split_frames, view_count
+        from .panorama import DEFAULTS, DEPTH_ALIGNMENT_VERSION, POLE_FOV, fit_rig, image_groups, split_frames, view_count
 
         # Include the full layout in the fingerprint so old ring-only jobs cannot be reused.
         settings = {**DEFAULTS, **settings, "pano_views_per_frame": view_count(settings),
@@ -206,7 +210,7 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
     if isinstance(source, list) and (not panoramic or len(source) > 1):
         name += f"_combined_{len(source)}_clips"
     if panoramic:
-        name += "_360"
+        name += "_mixed" if mixed else "_360"
     output = destination(parent, name, fingerprint, settings.get("fresh", False), cancel)
     if output.exists():
         progress(0.99, "Opening matching reconstruction")
@@ -232,6 +236,7 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
             adaptive=settings.get("adaptive", False),
             source_ids=ids,
             clip_indices=clips,
+            keep_each_clip=mixed,
             cancel=cancel,
             progress=(lambda f, m: progress(f * 0.8, m)) if panoramic else progress,
         )
@@ -243,12 +248,16 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
 
             frames, ids = split_frames(frames, ids, clips, stage / "images", settings, cancel, progress)
             shutil.rmtree(stage / "panoramas")
+            if len(frames) < spec.minimum:
+                raise ValueError(f"{spec.name} needs at least {spec.minimum} usable images; found {len(frames)}.")
             public_keys = public_keys.union(DEFAULTS, {"panorama", "pano_views_per_frame", "pano_pole_fov"})
         settings_public = {
             k: redact(v) if isinstance(v, str) else v
             for k, v in settings.items()
             if k in public_keys and type(v) in (int, float, bool, str)
         }
+        if mixed:
+            settings_public["panorama_clips"] = settings["panorama_clips"]
         metrics = dict(
             signature=fingerprint,
             settings=settings_public,
@@ -284,9 +293,12 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
             metrics["refinement"] = refine(views, cancel, progress)
             validate_views(views, frames)
         if panoramic:
-            metrics["rig"] = fit_rig(views, settings, cancel, progress)
+            groups = list(image_groups(frames, settings, count))
+            rig_views = [v for group, is_rig in groups if is_rig for v in views[group]]
+            metrics["rig"] = fit_rig(rig_views, settings, cancel, progress)
             validate_views(views, frames)
-        trajectory_views = views[::count] if panoramic and settings["pano_rig"] else views
+        trajectory_views = ([views[group.start] for group, _ in groups]
+                            if panoramic and settings["pano_rig"] else views)
         metrics["trajectory"] = trajectory(trajectory_views) if len(trajectory_views) > 1 else dict(
             median_step=0.0, max_step=0.0, possible_jumps=[], stationary=True
         )

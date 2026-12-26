@@ -18,7 +18,9 @@ def read_run(root):
     for i, row in enumerate(frames, 1):
         p = root / "images" / f"frame_{i:06d}.jpg"
         if report.get("settings", {}).get("panorama"):
-            if not re.fullmatch(r"video_\d{3,}_frame_\d{6,}_view_\d{2}\.jpg", row["image"]):
+            match = re.fullmatch(r"video_(\d{3,})_frame_\d{6,}(?:_view_(\d{2}))?\.jpg", row["image"])
+            pano_clips = report["settings"].get("panorama_clips")
+            if not match or bool(match[2]) != (pano_clips is None or int(match[1]) in pano_clips):
                 raise ValueError("Invalid 360 image name")
             p = root / "images" / row["image"]
         if row["image"] != p.name or hashlib.sha256(p.read_bytes()).hexdigest() != row["sha256"]:

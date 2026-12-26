@@ -388,6 +388,58 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checksum"):
             checkpoint(dict(backend="loopmap", checkpoint=str(self.frames[0])))
 
+    def test_mixed_sequence_exports_one_dataset_and_fits_only_panorama(self):
+        from feedforward import panorama
+        from tools.compare import read_run
+
+        clips = [self.root / name for name in ("first.mp4", "panorama.mp4", "last.mp4")]
+        for clip in clips:
+            clip.touch()
+
+        def decode(clip, folder, fps, limit, ids, cancel, progress):
+            path = folder / "candidate_1.jpg"
+            size = (256, 128) if clip == clips[1] else (96, 64)
+            Image.new("RGB", size, (80, 70, 65)).save(path)
+            ids.append("frame=25")
+            return [path]
+
+        predicted = []
+        def infer(frames, settings, cancel, progress, metrics):
+            layout = panorama.view_layout(6, 90, 0)
+            for i, path in enumerate(frames):
+                pano = 1 <= i <= 8
+                pose = np.eye(4)
+                pose[0, 3] = i
+                if pano:
+                    pose[:3, :3] = panorama.orientation(*layout[i - 1][:2])
+                size = (65, 65) if pano else (96, 64)
+                depth = np.ones(size[::-1], np.float32)
+                predicted.append(View(path, "", size, np.eye(3), pose, self.K.copy(), depth))
+            return Result(predicted, {})
+
+        settings = dict(self.settings, input_path=list(map(str, clips)), input_is_images=False,
+                        max_frames=3, fps=1, panorama=True, panorama_clips=[2], pano_size=65, auto_level=False,
+                        support=1)
+        with (patch("feedforward.extraction.probe_video", return_value=(1, 30)),
+              patch("feedforward.extraction._extract_ffmpeg", side_effect=decode),
+              patch("feedforward.pipeline.infer", side_effect=infer) as model,
+              patch("feedforward.colmap.check_support", wraps=check_support) as support):
+            output = run_pipeline(settings, self.cancel, quiet)
+            self.assertEqual(output, run_pipeline(settings, self.cancel, quiet))
+            model.assert_called_once()
+            # One sample per clip. No other clip should supply depth evidence.
+            self.assertEqual(support.call_count, 10)
+            self.assertTrue(all(call.args[1] == [] for call in support.call_args_list))
+        report = read_run(output)
+        self.assertEqual(report["image_count"], 10)
+        self.assertEqual(report["settings"]["panorama_clips"], [2])
+        self.assertEqual(len(report["rig"]["before_correction"]), 1)
+        self.assertEqual(len(report["pole_depth_alignment"]["views"]), 2)
+        self.assertEqual(report["frames"][0]["image"], "video_001_frame_000001.jpg")
+        self.assertEqual(report["frames"][-1]["image"], "video_003_frame_000001.jpg")
+        np.testing.assert_allclose([v.c2w[0, 3] for v in predicted], [0, *([4.5] * 8), 9])
+        np.testing.assert_array_equal(predicted[0].K, self.K)
+
     def test_blur_rejection(self):
         with self.assertRaisesRegex(ValueError, "usable frames"):
             extract_frames(

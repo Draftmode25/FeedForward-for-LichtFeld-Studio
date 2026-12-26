@@ -97,6 +97,30 @@ def _pass_progress(mapper, steps, count, cancel, progress):
                 setattr(model, name, value)
 
 
+def _mixed_sequence(frames, size, cancel):
+    """Fit mixed aspect ratios to one tensor grid and record the image transforms."""
+    import numpy as np
+    import torch
+    from PIL import Image
+    from .geometry import resize
+
+    images = torch.zeros((len(frames), 3, size, size), dtype=torch.float32)
+    transforms = []
+    for i, path in enumerate(frames):
+        if cancel.is_set():
+            raise InterruptedError()
+        with Image.open(path) as source:
+            w, h = source.size
+            scale = size / max(w, h)
+            width, height = max(1, round(w * scale)), max(1, round(h * scale))
+            x, y = (size - width) // 2, (size - height) // 2
+            image = source.convert("RGB").resize((width, height), Image.Resampling.BICUBIC)
+            rgb = torch.from_numpy(np.asarray(image, dtype=np.float32)).permute(2, 0, 1)
+            images[i, :, y:y+height, x:x+width] = rgb / 255.0
+            transforms.append((resize(width / w, height / h, x, y), (size, size)))
+    return images, transforms
+
+
 def reconstruct(frames, settings, cancel, progress):
     target = settings["_target"]
     if target == "cuda":
@@ -118,7 +142,17 @@ def reconstruct(frames, settings, cancel, progress):
     engine = "mlx" if target == "mlx" else (accel.backend if accel else "pytorch")
     label = f"{target} / {engine} ({mode})"
     progress(0.27, f"LoopMap preparing {len(frames):,} input views")
-    sequence = load_image_sequence(frames, long_side=settings["resolution"])
+    mixed = "panorama_clips" in settings
+    if mixed:
+        images, transforms = _mixed_sequence(frames, settings["resolution"], cancel)
+    else:
+        sequence = load_image_sequence(frames, long_side=settings["resolution"])
+        images = sequence.images
+        transforms = []
+        for path, meta in zip(frames, sequence.transforms, strict=True):
+            if meta.path != path:
+                raise ValueError("LoopMap frame ordering changed.")
+            transforms.append((meta.source_to_inference, meta.inference_hw[::-1]))
     if cancel.is_set():
         raise InterruptedError()
     steps = settings["steps"]
@@ -129,24 +163,27 @@ def reconstruct(frames, settings, cancel, progress):
     )
     progress(0.32, f"LoopMap {label}: processing {len(frames):,} views, up to {steps} passes")
     with torch.inference_mode(), _pass_progress(mapper, steps, len(frames), cancel, progress):
-        run = mapper.loop(sequence.images, max_steps=steps, adaptive_stopping=stop)
+        run = mapper.loop(images, max_steps=steps, adaptive_stopping=stop)
     result = run.stop_result
     if result is None:
         raise RuntimeError("LoopMap did not decode a stopping pass.")
     progress(0.81, f"LoopMap completed {run.executed_steps} passes")
     views = []
-    for path, meta, pose, K, d, xyz in zip(
+    for path, (transform, grid), pose, K, d, xyz in zip(
         frames,
-        sequence.transforms,
+        transforms,
         result.camera_to_world,
         result.intrinsics,
         result.depth,
         result.points,
         strict=True,
     ):
-        if meta.path != path:
-            raise ValueError("LoopMap frame ordering changed.")
-        v = view(path, meta.source_to_inference, pose, K, d, None, meta.inference_hw[::-1])
+        v = view(path, transform, pose, K, d, None, grid)
+        if mixed:
+            import numpy as np
+            from ..colmap import _sample_grid
+
+            _, v.mask = _sample_grid(np.linalg.inv(v.transform), v.size[::-1], v.depth.shape[::-1])
         v.world = array(xyz)
         views.append(v)
     diagnostics = dict(

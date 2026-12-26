@@ -254,19 +254,35 @@ def export_colmap(output, result, settings, cancel, progress, metrics):
     views = result.views
     prepare_masks(views, settings, metrics)
     group_size = settings.get("pano_views_per_frame", 1)
+    rig_views = views
+    level_views = views
+    if group_size > 1:
+        from .panorama import image_groups
+
+        rig_views, level_views = [], []
+        for group, is_rig in image_groups([v.path for v in views], settings, group_size):
+            frames = views[group]
+            if is_rig:
+                rig_views.extend(frames)
+                level_views.extend(frames[:settings["pano_count"]])
+            else:
+                level_views.extend(frames)
     if (settings.get("panorama") and settings.get("pano_rig")
             and group_size > settings["pano_count"] and "pole_depth_alignment" not in metrics):
         from .panorama import align_pole_depths
 
         progress(0.86, "Checking 360 sky and ground depths against overlapping side views")
-        metrics["pole_depth_alignment"] = align_pole_depths(views, group_size, cancel, sides=settings["pano_count"])
+        metrics["pole_depth_alignment"] = align_pole_depths(rig_views, group_size, cancel, sides=settings["pano_count"])
     # Sky and ground cameras have horizontal image-up axes. Level from side views only.
-    level_views = views if group_size == 1 else [
-        v for i, v in enumerate(views) if i % group_size < settings["pano_count"]
-    ]
     level = _camera_up_level_rotation(level_views) if settings.get("auto_level", True) else np.eye(3)
     budget = settings["point_budget"]
     support = settings.get("support", 0)
+    mixed_support = support and "panorama_clips" in settings
+    if mixed_support:
+        from .panorama import VIDEO_FRAME_NAME
+
+        clip_ids = [int(VIDEO_FRAME_NAME.fullmatch(v.path.name)[1]) for v in views]
+        pano_clips = set(settings["panorama_clips"])
     stride = settings.get("stride", 1)
     limit = math.ceil(budget / len(views)) * (3 if support or settings.get("voxel") else 1)
     stats = dict(tested=0, agreed=0, occluded=0, unverified=0)
@@ -299,8 +315,10 @@ def export_colmap(output, result, settings, cancel, progress, metrics):
         keep = (original[:, :2] >= -0.5).all(1) & (original[:, :2] < np.array(v.size) - 0.5).all(1)
         if support:
             # Compare the same direction across frames, including ground against ground.
+            step = group_size if not mixed_support or clip_ids[i] in pano_clips else 1
             neighbors = [views[j] for d in (-2, -1, 1, 2)
-                         if 0 <= (j := i + d * group_size) < len(views)]
+                         if 0 <= (j := i + d * step) < len(views)
+                         and (not mixed_support or clip_ids[j] == clip_ids[i])]
             keep &= check_support(world, neighbors, support, settings.get("tolerance", 0.05), stats)
         if not keep.any():
             continue

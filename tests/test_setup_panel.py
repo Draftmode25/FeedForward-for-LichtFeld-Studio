@@ -208,22 +208,23 @@ class SetupPanelTests(unittest.TestCase):
 
     def test_source_order_and_picker_routing(self):
         panel = self.panel
-        labels = ["Single video", "Multiple videos", "360 videos", "Image folder"]
+        labels = ["Single video", "Multiple videos", "360 videos", "Mixed videos (regular + 360)", "Image folder"]
         with (patch.object(panel, "_draw_single_source") as single,
               patch.object(panel, "_draw_video_sequence") as multiple,
               patch.object(panel, "_draw_panorama") as panorama,
               patch.object(panel, "_draw_coverage") as coverage):
-            for i in range(4):
+            for i in range(5):
                 self.ui.combo.return_value = (True, i)
                 panel._draw_source(self.ui)
                 self.ui.combo.assert_called_with("Source", max(i - 1, 0), labels)
-                self.assertEqual(panel.multi_video, i in (1, 2))
-                self.assertEqual(panel.panorama, i == 2)
-                self.assertEqual(panel.use_image_dir, i == 3)
+                self.assertEqual(panel.multi_video, i in (1, 2, 3))
+                self.assertEqual(panel.panorama, i in (2, 3))
+                self.assertEqual(panel.mixed_video, i == 3)
+                self.assertEqual(panel.use_image_dir, i == 4)
             self.assertEqual(single.call_count, 2)
-            self.assertEqual(multiple.call_count, 2)
-            panorama.assert_called_once()
-            self.assertEqual(coverage.call_count, 3)
+            self.assertEqual(multiple.call_count, 3)
+            self.assertEqual(panorama.call_count, 2)
+            self.assertEqual(coverage.call_count, 4)
 
     def test_masking_defaults_only_reset_on_source_change(self):
         panel = self.panel
@@ -257,7 +258,7 @@ class SetupPanelTests(unittest.TestCase):
         self.assertFalse(panel._mask_expanded)
         self.ui.checkbox.side_effect = lambda label, value: (False, value)
         self.ui.collapsing_header.side_effect = lambda label, default=False: default
-        for kind in (1, 0, 3):
+        for kind in (1, 0, 4):
             panel.auto_mask = panel._mask_expanded = True
             self.assertNotEqual(draw(kind), first)
             self.ui.collapsing_header.assert_called_with("Automatic masking", False)
@@ -358,6 +359,20 @@ class SetupPanelTests(unittest.TestCase):
         self.assertFalse(panel.auto_frame_count)
         panel.video_paths.reverse()
         self.assertIn("Checking video", panel._start_block())
+
+    def test_mixed_mode_counts_only_360_frames_as_rigs(self):
+        panel = self._clip()
+        panel.panorama = panel.multi_video = panel.mixed_video = True
+        panel.coverage = 0
+        panel._add_sequence_videos(["regular.mp4"], False)
+        self.assertIn("at least one regular video and one stitched 360 video", panel._start_block())
+        panel._add_sequence_videos(["pano.mp4"], True)
+        panel._video_info = (panel._video_source(), 30, ((20, 30), (10, 30)))
+        self.assertEqual(panel._target_views(), 30)
+        self.assertEqual(panel._planned_count(), 20 + 10 * 8)
+        self.assertEqual(panel._panorama_settings()["panorama_clips"], [2])
+        panel.mixed_paths.reverse()
+        self.assertEqual(panel._panorama_settings()["panorama_clips"], [1])
 
     def test_360_coverage_defaults_and_custom_are_separate_from_ordinary_video(self):
         panel = self._clip(20)
