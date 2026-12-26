@@ -226,6 +226,82 @@ class SetupPanelTests(unittest.TestCase):
             self.assertEqual(panorama.call_count, 2)
             self.assertEqual(coverage.call_count, 4)
 
+    def _source_picker(self):
+        panel = self.panel
+        self.enterContext(patch.object(panel, "_draw_panorama"))
+        self.enterContext(patch.object(panel, "_draw_coverage"))
+        self.enterContext(patch.object(host.ui, "open_slam_capture_files_dialog", create=True))
+        self.enterContext(patch.object(host.ui, "open_video_file_dialog", create=True))
+        self.enterContext(patch.object(host.ui, "open_folder_dialog", create=True))
+        row = self.ui.row.return_value.__enter__.return_value
+        row.button_styled.return_value = False
+
+        def switch(kind):
+            self.ui.combo.return_value = (True, kind)
+            panel._draw_source(self.ui)
+            return panel.image_dir if panel.use_image_dir else panel._video_source()
+
+        return switch
+
+    def test_source_switch_filters_both_types_and_restores_mixed_order(self):
+        switch = self._source_picker()
+        panel = self.panel
+        switch(3)
+        panel._add_sequence_videos(["sky.mp4"], True)
+        panel._add_sequence_videos(["walk.mov", "detail.mp4"], False)
+        panel._add_sequence_videos(["street.mp4"], True)
+        self.assertEqual(switch(2), ("sky.mp4", "street.mp4"))
+        self.assertEqual(switch(0), "walk.mov")
+        self.assertEqual(switch(1), ("walk.mov", "detail.mp4"))
+        panel.image_dir = "photos"
+        self.assertEqual(switch(4), "photos")
+        self.assertEqual(switch(3), ("sky.mp4", "walk.mov", "detail.mp4", "street.mp4"))
+        self.assertEqual(panel._panorama_settings()["panorama_clips"], [1, 4])
+        self.assertEqual(switch(4), "photos")
+        self.assertEqual(switch(2), ("sky.mp4", "street.mp4"))
+        self.assertEqual(FeedForwardPanel().video_paths, [])
+        self.assertFalse(self.preferences.exists())
+
+    def test_single_and_360_pickers_populate_mixed_source(self):
+        switch = self._source_picker()
+        self.ui.button_styled.side_effect = lambda name, *_: name in ("Select video", "Add videos")
+        host.ui.open_video_file_dialog.return_value = "walk.mov"
+        host.ui.open_slam_capture_files_dialog.return_value = ["sky.mp4"]
+        self.assertEqual(switch(0), "walk.mov")
+        self.assertEqual(switch(2), ("sky.mp4",))
+        self.assertEqual(switch(3), ("walk.mov", "sky.mp4"))
+        self.ui.button_styled.side_effect = None
+        row = self.ui.row.return_value.__enter__.return_value
+        host.ui.open_video_file_dialog.return_value = "replacement.mov"
+        row.button_styled.side_effect = lambda name, *_: name == "Replace"
+        self.assertEqual(switch(0), "replacement.mov")
+        self.assertEqual(switch(1), ("replacement.mov",))
+        self.assertEqual(switch(3), ("replacement.mov", "sky.mp4"))
+        row.button_styled.side_effect = lambda name, *_: name == "Remove"
+        self.assertEqual(switch(0), "")
+        row.button_styled.side_effect = None
+        self.assertEqual(switch(1), ())
+        self.assertEqual(switch(2), ("sky.mp4",))
+        self.assertEqual(switch(3), ("sky.mp4",))
+
+    def test_filtered_move_and_remove_preserve_hidden_slots(self):
+        switch = self._source_picker()
+        panel = self.panel
+        panel._add_sequence_videos(["a.mp4"], False)
+        panel._add_sequence_videos(["sky.mp4"], True)
+        panel._add_sequence_videos(["b.mp4"], False)
+        row = self.ui.row.return_value.__enter__.return_value
+        row.button_styled.side_effect = [False, False, True, False]
+        self.assertEqual(switch(1), ("b.mp4", "a.mp4"))
+        row.button_styled.side_effect = None
+        self.assertEqual(switch(3), ("b.mp4", "sky.mp4", "a.mp4"))
+        row.button_styled.side_effect = [False, True]
+        self.assertEqual(switch(2), ())
+        row.button_styled.side_effect = None
+        self.assertEqual(switch(3), ("b.mp4", "a.mp4"))
+        self.assertEqual(panel._panorama_clips(), [])
+        self.assertEqual(switch(0), "b.mp4")
+
     def test_masking_defaults_only_reset_on_source_change(self):
         panel = self.panel
         for method in ("_draw_single_source", "_draw_video_sequence", "_draw_panorama", "_draw_coverage"):
@@ -371,14 +447,14 @@ class SetupPanelTests(unittest.TestCase):
         self.assertEqual(panel._target_views(), 30)
         self.assertEqual(panel._planned_count(), 20 + 10 * 8)
         self.assertEqual(panel._panorama_settings()["panorama_clips"], [2])
-        panel.mixed_paths.reverse()
+        panel.video_paths.reverse()
         self.assertEqual(panel._panorama_settings()["panorama_clips"], [1])
 
     def test_360_coverage_defaults_and_custom_are_separate_from_ordinary_video(self):
         panel = self._clip(20)
         panel.coverage, panel.custom_fps = 4, 12.5
         panel.panorama = panel.multi_video = True
-        panel.video_paths = [panel.video_path]
+        panel._add_sequence_videos([panel.video_path], True)
         panel._video_info = (tuple(panel.video_paths), 20, ((20, 30),))
         panel._draw_coverage(self.ui)
         labels = self.ui.combo.call_args.args[2]
@@ -423,7 +499,7 @@ class SetupPanelTests(unittest.TestCase):
     def test_panorama_presets_update_view_budget_and_vram_without_changing_fps(self):
         panel = self._clip(7)
         panel.panorama = panel.multi_video = True
-        panel.video_paths = ["a.mp4"]
+        panel._add_sequence_videos(["a.mp4"], True)
         panel._video_info = (tuple(panel.video_paths), 27, ((27, 30),))
         original_model = panel.options.copy()
         self.ui.checkbox.side_effect = lambda label, value: (False, value)
@@ -483,8 +559,8 @@ class SetupPanelTests(unittest.TestCase):
     def test_panorama_preview_and_memory_override(self):
         panel = self._clip(free=6)
         panel.panorama = panel.multi_video = True
-        panel.video_paths = ["a.mp4", "b.mp4"]
-        panel._video_info = (tuple(panel.video_paths), 15, ((5, 30), (10, 30)))
+        panel._add_sequence_videos(["a.mp4", "b.mp4"], True)
+        panel._video_info = (panel._video_source(), 15, ((5, 30), (10, 30)))
         panel._clip_sizes = ((1920, 960), (1920, 1080))
         self.ui.input_float.side_effect = lambda label, value, *args: (False, value)
         self.ui.checkbox.side_effect = lambda label, value: (False, value)
@@ -501,7 +577,9 @@ class SetupPanelTests(unittest.TestCase):
         self.assertFalse(panel._start_block())
         panel.pano_options["pano_count"] = 8
         self.assertIn("memory", panel._start_block())
+        panel._add_sequence_videos(["regular.mp4"], False)
         panel.panorama = False
+        panel._video_info = (("regular.mp4",), 15, ((15, 30),))
         self.assertEqual(panel._planned_count(), 150)
 
     def test_zero_bottom_views_never_silently_switch_to_side_detection(self):
@@ -523,6 +601,8 @@ class SetupPanelTests(unittest.TestCase):
         self.assertEqual(panel._planned_count(), 210)
         self.assertFalse(panel._start_block())
         panel.panorama = True
+        panel._add_sequence_videos(["pano1.mp4", "pano2.mp4"], True)
+        panel._video_info = (("pano1.mp4", "pano2.mp4"), 30, ((10, 1), (20, 30)))
         panel.coverage, panel.custom_fps = 4, 10
         self.ui.input_float.side_effect = lambda label, value, *args: (False, value)
         self.assertEqual(panel._planned_count(), 1680)
@@ -739,7 +819,7 @@ class SetupPanelTests(unittest.TestCase):
     def test_panorama_launch_recheck_uses_all_projected_views(self):
         panel = self._clip(25)
         panel.multi_video = panel.panorama = True
-        panel.video_paths = [panel.video_path]
+        panel._add_sequence_videos([panel.video_path], True)
         panel._video_info = (tuple(panel.video_paths), 25, ((25, 30),))
         panel._setup_reports[panel._selection()] = {"ready": True}
         # 50 source frames still fit after free VRAM falls. 400 projected views do not.

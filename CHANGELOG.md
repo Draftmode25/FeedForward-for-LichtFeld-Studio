@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1.1 (2026-12-26)
+
+- FeedForward remembers selected clips during the session when you switch
+  sources or reconstruction models. **Single video** shows the first regular
+  clip, **Multiple videos** shows all regular clips, and **360 videos** shows
+  only panoramas. **Mixed videos** restores the full sequence.
+- Reordering a filtered list keeps hidden clips in place. Removing a clip
+  removes it from the shared selection.
+
 ## 1.3.1 (2026-12-26)
 
 - Fixed a repeated Setup prompt for LoopMap and VGGT-Omega after restarting

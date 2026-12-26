@@ -199,9 +199,10 @@ class FeedForwardPanel(lf.ui.Panel):
         self.pano_options = PANORAMA_DEFAULTS.copy()
         self._custom_panorama = None
         self._clip_sizes = ()
+        # One session-only sequence. Source modes filter it without losing order.
         self.video_paths = []
-        self.mixed_paths = []
-        self.mixed_panorama_paths = set()
+        self.panorama_paths = set()
+        self._pending_video_path = ""
         self.mixed_add_panorama = False
         self.image_dir = ""
         previous = Path.home() / "LingBotMap2_Output"
@@ -989,10 +990,38 @@ class FeedForwardPanel(lf.ui.Panel):
         return self.video_path.strip()
 
     def _sequence_paths(self):
-        return self.mixed_paths if self.mixed_video else self.video_paths
+        if self.mixed_video:
+            return self.video_paths
+        return [path for path in self.video_paths if (path in self.panorama_paths) == self.panorama]
 
     def _panorama_clips(self):
-        return [i for i, path in enumerate(self.mixed_paths, 1) if path in self.mixed_panorama_paths]
+        return [i for i, path in enumerate(self.video_paths, 1) if path in self.panorama_paths]
+
+    def _change_single_video(self, path):
+        previous = self.video_path
+        if path == previous:
+            return
+        if path in self.panorama_paths:
+            self._status_changed("This clip is already selected as a 360 video.", failed=True)
+            return
+        if previous in self.video_paths:
+            index = self.video_paths.index(previous)
+            if not path:
+                self.video_paths.pop(index)
+            elif path in self.video_paths:
+                # Choosing another selected regular clip puts it first without duplicating it.
+                other = self.video_paths.index(path)
+                self.video_paths[index], self.video_paths[other] = path, previous
+            else:
+                self.video_paths[index] = path
+        elif path:
+            # Single video may be empty after removing just one of several regular clips.
+            if path in self.video_paths:
+                self.video_paths.remove(path)
+            first = next((i for i, clip in enumerate(self.video_paths) if clip not in self.panorama_paths),
+                         len(self.video_paths))
+            self.video_paths.insert(first, path)
+        self.video_path = path
 
     def _panorama_settings(self):
         settings = dict(self.pano_options, panorama=True)
@@ -1031,7 +1060,7 @@ class FeedForwardPanel(lf.ui.Panel):
         if folder:
             self.image_dir = path
         else:
-            self.video_path = path
+            self._change_single_video(path.strip())
 
     def _draw_panorama(self, ui):
         options = self.pano_options
@@ -1086,7 +1115,6 @@ class FeedForwardPanel(lf.ui.Panel):
 
     def _draw_video_sequence(self, ui):
         ui.text_wrapped("Add overlapping clips in the order you want them reconstructed.")
-        paths = self._sequence_paths()
         has_picker = hasattr(lf.ui, "open_slam_capture_files_dialog")
         if has_picker:
             if self.mixed_video:
@@ -1097,12 +1125,13 @@ class FeedForwardPanel(lf.ui.Panel):
                         self._add_sequence_videos(lf.ui.open_slam_capture_files_dialog(), True)
             elif self._button(ui, "Add videos", "clip", full_width=True):
                 self._add_sequence_videos(lf.ui.open_slam_capture_files_dialog(), self.panorama)
+        paths = self._sequence_paths()
         action = None
         with ui.column():
             for index, path in enumerate(paths):
                 ui.push_id(str(index))
                 try:
-                    kind = " [360]" if path in self.mixed_panorama_paths else " [Regular]"
+                    kind = " [360]" if path in self.panorama_paths else " [Regular]"
                     ui.text_wrapped(f"{index + 1}. {Path(path).name}" + (kind if self.mixed_video else ""))
                     with ui.row() as row:
                         if index == 0:
@@ -1120,30 +1149,36 @@ class FeedForwardPanel(lf.ui.Panel):
         # Keep every row in place until the retained layout has finished drawing.
         if action:
             operation, index = action
-            clip = paths.pop(index)
+            clip = paths[index]
             if operation == "move":
-                paths.insert(index - 1, clip)
-            elif self.mixed_video:
-                self.mixed_panorama_paths.discard(clip)
+                # Swap the visible neighbors, keeping any hidden clips in their slots.
+                previous = paths[index - 1]
+                before, current = self.video_paths.index(previous), self.video_paths.index(clip)
+                self.video_paths[before], self.video_paths[current] = clip, previous
+            else:
+                self.video_paths.remove(clip)
+                self.panorama_paths.discard(clip)
         with ui.column():
             if not has_picker:
-                _, path = ui.path_input("Video to add", self.video_path, folder_mode=False)
-                self.video_path = path
+                _, path = ui.path_input("Video to add", self._pending_video_path, folder_mode=False)
+                self._pending_video_path = path
                 if self.mixed_video:
                     _, kind = ui.combo("Clip type", int(self.mixed_add_panorama), ["Regular", "360"])
                     self.mixed_add_panorama = kind == 1
                 if self._button(ui, "Add this video", "clip", full_width=True) and path.strip():
-                    self._add_sequence_videos([path.strip()], self.mixed_add_panorama)
+                    panoramic = self.mixed_add_panorama if self.mixed_video else self.panorama
+                    self._add_sequence_videos([path.strip()], panoramic)
 
     def _add_sequence_videos(self, selected, panoramic):
-        paths = self._sequence_paths()
         for path in selected:
             if Path(path).suffix.lower() not in VIDEO_EXTENSIONS:
                 self._status_changed("Choose MP4, MOV, MKV or AVI clips.", failed=True)
-            elif path not in paths:
-                paths.append(path)
-                if self.mixed_video and panoramic:
-                    self.mixed_panorama_paths.add(path)
+            elif path not in self.video_paths:
+                self.video_paths.append(path)
+                if panoramic:
+                    self.panorama_paths.add(path)
+            elif (path in self.panorama_paths) != panoramic:
+                self._status_changed("Remove the clip from its current video type before adding it here.", failed=True)
 
     def _draw_coverage(self, ui):
         choices = self.coverage_choices
@@ -1256,7 +1291,7 @@ class FeedForwardPanel(lf.ui.Panel):
     def _mixed_image_count(self, fps, multiplier, limit=None):
         source, _, native = self._video_info
         panoramic = set(self._panorama_clips())
-        regular = len(self.mixed_paths) - len(panoramic)
+        regular = len(self.video_paths) - len(panoramic)
         counts = ([required_views(duration, fps, rate) for duration, rate in native]
                   if source == self._video_source() and isinstance(native, tuple) else [])
         budget = max(1, limit if limit is not None else self.options["max_frames"])
@@ -1281,7 +1316,7 @@ class FeedForwardPanel(lf.ui.Panel):
     def _start_block(self):
         if self._memory_override != self._memory_key():
             self._memory_override = None
-        if self.mixed_video and not 0 < len(self._panorama_clips()) < len(self.mixed_paths):
+        if self.mixed_video and not 0 < len(self._panorama_clips()) < len(self.video_paths):
             return "Add at least one regular video and one stitched 360 video."
         if self.auto_mask:
             if self.panorama and self.mask_options["ground_only"] and self.pano_options["pano_bottom"] == 0:
@@ -1421,10 +1456,10 @@ class FeedForwardPanel(lf.ui.Panel):
         with ui.column():
             if not self._busy() or self._job != "Reconstruction":
                 self._draw_system_ram(ui)
-        if self.mixed_video and self.mixed_paths:
+        if self.mixed_video and self.video_paths:
             ui.text_wrapped(f"Up to {self._planned_count():,} images before filtering. Each regular frame adds one "
                             f"image. Each 360 frame adds {self._view_multiplier()}. More views increase memory use.")
-        elif self.panorama and self.video_paths and self._video_info[0] == self._video_source():
+        elif self.panorama and self._sequence_paths() and self._video_info[0] == self._video_source():
             total = self._planned_count()
             per_frame = self._view_multiplier()
             ui.text_wrapped(f"Up to {total // per_frame:,} frames x {per_frame} views = {total:,} images "
@@ -1476,6 +1511,9 @@ class FeedForwardPanel(lf.ui.Panel):
         self.multi_video = kind in (1, 2, 3)
         self.use_image_dir = kind == 4
         if kind != current:
+            self._pending_video_path = ""
+            if kind == 0:
+                self.video_path = next(iter(self._sequence_paths()), "")
             self.auto_mask = self._mask_expanded = self.panorama
             self._mask_epoch += 1
             self._remove_mask_key = None

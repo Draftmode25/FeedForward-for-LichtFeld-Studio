@@ -6,8 +6,9 @@ exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
 Studio. Start with regular video, [stitched 360 footage](SETUP.md#360-video),
 a mix of both, or ordered photos of the same scene.
 
-**New in 1.3.1** · Use [Mixed videos](SETUP.md#mixed-regular-and-360-videos)
-to combine regular and stitched 360 clips in one COLMAP dataset.
+**New in 1.3.1.1** · Switch between regular, 360 and
+[mixed videos](SETUP.md#mixed-regular-and-360-videos) without reselecting
+clips during the session. In mixed mode, both types contribute to one COLMAP dataset.
 [Automatic masking](SETUP.md#automatic-masking)
 can exclude people from the seed cloud, depth maps and splat training.
 

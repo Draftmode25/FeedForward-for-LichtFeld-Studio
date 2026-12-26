@@ -280,6 +280,13 @@ with LingBot 2's landscape center crop. The plugin keeps the oriented
 training dimensions. Standard RGB JPEGs without rotation are copied intact.
 Other images become high-quality JPEGs. Outside mixed mode, use one aspect ratio for LoopMap.
 
+FeedForward remembers clips for the current session, even when you switch
+models or visit **Image folder**. **Single video** shows the first regular
+clip, **Multiple videos** shows all regular clips, and **360 videos** shows
+only 360 clips. Return to **Mixed videos** to see the full sequence.
+**Move up** keeps hidden clips in place. **Remove** clears the selected
+clip from all modes.
+
 ### Mixed regular and 360 videos
 
 Choose **Mixed videos (regular + 360)**. Use **Add regular videos** and
