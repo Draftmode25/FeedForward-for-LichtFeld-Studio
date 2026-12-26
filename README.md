@@ -6,7 +6,7 @@ exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
 Studio. Start with regular video, [stitched 360 footage](SETUP.md#360-video),
 a mix of both, or ordered photos of the same scene.
 
-**New in 3.1.0** · Use [Mixed videos](SETUP.md#mixed-regular-and-360-videos)
+**New in 1.3.1** · Use [Mixed videos](SETUP.md#mixed-regular-and-360-videos)
 to combine regular and stitched 360 clips in one COLMAP dataset.
 [Automatic masking](SETUP.md#automatic-masking)
 can exclude people from the seed cloud, depth maps and splat training.
@@ -224,7 +224,8 @@ for platform limits, experimental devices and setup details.
 3. Acknowledge LingBot 2 restrictions in **Setup** before first use.
    For either LingBot model, **Extract, Reconstruct & Load** installs missing
    packages and fetches the public checkpoint automatically. For LoopMap or
-   VGGT-Omega, complete **Setup** below first.
+   VGGT-Omega, complete **Setup** on first use. You can start directly
+   from **Reconstruct** after restarting LichtFeld Studio.
 4. Inspect the imported COLMAP scene before starting training.
 
 ### Gated models

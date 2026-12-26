@@ -647,6 +647,71 @@ class SetupPanelTests(unittest.TestCase):
         panel._coverage_preview(self.ui, spec, 120)
         self.assertIn("Duration unavailable", str(self.ui.text_wrapped.call_args_list))
 
+    def test_restart_and_checkpoint_changes_do_not_require_a_setup_visit(self):
+        panel = self._clip(3)
+        panel.tab = "Reconstruct"
+        panel._acknowledged.update(("loopmap", "omega"))
+        with (patch.object(main_panel.licensing, "acknowledged", return_value=True),
+              patch.object(panel, "_training_active", return_value=False),
+              patch.object(panel, "_missing_dependencies", return_value=()),
+              patch.object(panel, "_start_job") as start,
+              patch.object(main_panel, "hardware_report", return_value=panel._hardware),
+              patch.object(main_panel, "run_worker") as run):
+            for key in ("loopmap", "omega"):
+                panel.key = key
+                spec = main_panel.MODELS[key]
+                panel.options = spec.options()
+                for offline, path in ((False, ""), (True, ""), (True, panel.video_path)):
+                    with self.subTest(backend=key, offline=offline, manual=bool(path)):
+                        panel.offline, panel.local_checkpoint = offline, path
+                        self.assertFalse(panel._setup_reports)
+                        self.assertFalse(panel._needs_model_setup(spec))
+                        panel._start_reconstruction()
+                        start.assert_called_once_with("Reconstruction", unittest.mock.ANY)
+                        start.call_args.args[1](Mock())
+                        run.assert_called_once()
+                        self.assertEqual(run.call_args.args[0]["checkpoint"], path)
+                        self.assertEqual(run.call_args.args[0]["offline"], offline)
+                        self.assertEqual(panel.tab, "Reconstruct")
+                        start.reset_mock()
+                        run.reset_mock()
+
+    def test_checkpoint_failure_returns_to_setup_and_clears_stale_report(self):
+        panel = self._clip(3)
+        panel.tab = "Reconstruct"
+        selection = panel._selection()
+        panel._setup_reports[selection] = {"ready": True}
+        with (patch.object(main_panel.licensing, "acknowledged", return_value=True),
+              patch.object(panel, "_training_active", return_value=False),
+              patch.object(panel, "_missing_dependencies", return_value=()),
+              patch.object(panel, "_start_job") as start,
+              patch.object(main_panel, "hardware_report", return_value=panel._hardware),
+              patch.object(main_panel, "run_worker", side_effect=main_panel.CheckpointRequired("Cache incomplete")),
+              patch.object(panel, "_refresh_hardware"), patch.object(panel, "_draw_setup"),
+              patch.object(panel, "_apply_import_viewport"), patch.object(panel, "_draw_status"),
+              patch.object(panel, "_draw_section_picker")):
+            panel._start_reconstruction()
+            start.call_args.args[1](Mock())
+            self.assertIsNone(panel._finished_dataset)
+            self.assertEqual(panel._status, "Cache incomplete")
+            panel.draw(self.ui)
+            self.assertEqual(panel.tab, "Setup")
+            self.assertNotIn(selection, panel._setup_reports)
+
+    def test_missing_receipt_or_worker_still_requires_setup(self):
+        panel = self._clip(3)
+        panel._setup_reports[panel._selection()] = {"ready": True}
+        with (patch.object(panel, "_refresh_hardware"), patch.object(panel, "_start_job") as start,
+              patch.object(main_panel.licensing, "acknowledged") as ack,
+              patch.object(panel, "_missing_dependencies") as missing):
+            for reviewed, packages in ((False, ()), (True, ("Python environment",))):
+                ack.return_value = reviewed
+                missing.return_value = packages
+                panel.tab = "Reconstruct"
+                panel._start_reconstruction()
+                self.assertEqual(panel.tab, "Setup")
+                start.assert_not_called()
+
     def test_start_rechecks_memory_and_consumes_override_once(self):
         panel = self._clip(10)
         panel._setup_reports[panel._selection()] = {"ready": True}

@@ -211,6 +211,18 @@ class AccessTests(unittest.TestCase):
             self.assertTrue(self.run_action("download")["ready"])
             self.assertTrue(self.download.call_args.kwargs["force_download"])
 
+    def test_missing_gated_checkpoint_on_launch_never_signs_in_or_downloads(self):
+        from feedforward.backends import CheckpointRequired
+        from feedforward.pipeline import prepare_model
+
+        with patch.object(m, "session") as session:
+            for offline in (True, False):
+                with self.assertRaises(CheckpointRequired):
+                    prepare_model(dict(backend="loopmap", offline=offline), self.cancel, self.progress)
+            session.assert_not_called()
+            self.head.assert_not_called()
+            self.download.assert_not_called()
+
     def test_bad_download_and_free_space(self):
         with patch.object(m, "get_token", return_value=self.secret):
             with patch.object(m.shutil, "disk_usage", return_value=SimpleNamespace(free=0)):

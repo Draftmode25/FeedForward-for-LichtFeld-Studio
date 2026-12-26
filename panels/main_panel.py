@@ -22,7 +22,7 @@ import lichtfeld as lf
 from .. import licensing, masking, mask_models
 from ..panorama import DEFAULTS as PANORAMA_DEFAULTS, POLE_FOV, validate_panorama, view_count
 from ..privacy import redact
-from ..backends import LOOPMAP_ACCELERATION, MODELS, QUALITY, Progress, estimate_gib, validate
+from ..backends import CheckpointRequired, LOOPMAP_ACCELERATION, MODELS, QUALITY, Progress, estimate_gib, validate
 from ..extraction import VIDEO_EXTENSIONS, probe_video, sample_rate
 from ..installer import (
     DependencyCheckError,
@@ -262,6 +262,7 @@ class FeedForwardPanel(lf.ui.Panel):
 
         self._dependencies_cache = None
         self._setup_reports = {}
+        self._pending_checkpoint = None
         self._acknowledged = {
             key for key, spec in MODELS.items() if licensing.restricted(spec) and self._receipt(spec).is_file()
         }
@@ -380,13 +381,22 @@ class FeedForwardPanel(lf.ui.Panel):
         state = str(lf.trainer_state()).lower()
         return state in {"training", "running", "paused", "starting", "stopping", "initializing"}
 
+    def _needs_model_setup(self, spec, *, launching=False):
+        # Setup reports are session-local. The worker verifies cached or manual
+        # weights before inference, including on the first run after a restart.
+        if licensing.restricted(spec):
+            reviewed = licensing.acknowledged(spec) if launching else spec.key in self._acknowledged
+            if not reviewed:
+                return True
+        if not spec.gated:
+            return False
+        return any(name != "pycolmap" for name in self._missing_dependencies())
+
     def _start_reconstruction(self) -> None:
         if self._busy():
             return
         spec = MODELS[self.key]
-        if not licensing.acknowledged(spec) or (
-            spec.gated and not self._setup_reports.get(self._selection(), {}).get("ready")
-        ):
+        if self._needs_model_setup(spec, launching=True):
             self._select_tab("Setup")
             self._status_changed("Complete model setup first. Your reconstruction settings are preserved.")
             return
@@ -456,6 +466,7 @@ class FeedForwardPanel(lf.ui.Panel):
             return
         use_depth = self.write_depth_maps
         use_normals = self.use_normals
+        selection = self._selection()
         target = self._target_views()
         count = self._planned_count()
         overridden = self._memory_override == self._memory_key()
@@ -504,7 +515,14 @@ class FeedForwardPanel(lf.ui.Panel):
                     raise RuntimeError("VRAM check changed. Review the memory warning before starting again.")
             if self._cancel.is_set():
                 raise InterruptedError()
-            dataset = run_worker(settings, self._cancel, progress)
+            try:
+                dataset = run_worker(settings, self._cancel, progress)
+            except CheckpointRequired as exc:
+                with self._lock:
+                    self._pending_checkpoint = selection
+                    self._status = str(exc)
+                    self._failed = True
+                return
             if self._cancel.is_set():
                 raise InterruptedError()
             with self._lock:
@@ -1517,9 +1535,7 @@ class FeedForwardPanel(lf.ui.Panel):
                     self._coverage_preview(ui, spec, count)
                     ui.text_wrapped(f"Maximum processed frames: {self.options['max_frames']:,}.")
                 with ui.column():
-                    if (licensing.restricted(spec) and spec.key not in self._acknowledged) or (
-                        spec.gated and not self._setup_reports.get(self._selection(), {}).get("ready")
-                    ):
+                    if self._needs_model_setup(spec):
                         if self._button(ui, "Set up " + spec.name, full_width=True):
                             self._select_tab("Setup")
             finally:
@@ -2173,8 +2189,14 @@ class FeedForwardPanel(lf.ui.Panel):
             self._pending_error = None
             finished = self._finished_dataset
             self._finished_dataset = None
+            checkpoint = self._pending_checkpoint
+            self._pending_checkpoint = None
             preview = self._preview_ready
             self._preview_ready = None
+        if checkpoint is not None:
+            self._setup_reports.pop(checkpoint, None)
+            if self._selection() == checkpoint:
+                self._select_tab("Setup")
         if preview:
             try:
                 if os.name == "nt":

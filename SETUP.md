@@ -104,8 +104,10 @@ the current run when enough reliable observations exist.
    download and import checks. You can cancel and retry. **Repair Dependencies**
    means the packages have already been detected. A separate checkpoint check
    follows because installed Python packages alone cannot reconstruct a scene.
-4. Follow the relevant path below. Setup skips completed steps. If the
-   checkpoint is already verified, you can go straight to reconstruction.
+4. Follow the relevant path below. Once the checkpoint is installed, you
+   can start directly from **Reconstruct** after restarting LichtFeld Studio.
+   FeedForward verifies cached or manually selected files before inference.
+   If you use a checkpoint outside the cache, select its path again after a restart.
 
 ### Public LingBot models
 

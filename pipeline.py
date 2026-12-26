@@ -14,7 +14,7 @@ from pathlib import Path
 import tempfile
 from time import monotonic
 
-from .backends import Backend, MODELS, Progress, estimate_gib, validate
+from .backends import Backend, CheckpointRequired, MODELS, Progress, estimate_gib, validate
 from . import compute
 from .privacy import redact
 from .licensing import notice, require_ack, usage
@@ -175,6 +175,8 @@ def prepare_model(settings, cancel, progress):
 
     result = execute(dict(settings, setup_action="prepare"), None, cancel, lambda f, m: progress(0.04 * f, m))
     if not result["ready"]:
+        if MODELS[settings["backend"]].gated:
+            raise CheckpointRequired(result["message"])
         raise RuntimeError(result["message"])
 
 

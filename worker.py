@@ -101,8 +101,10 @@ def main():
     except Exception as exc:
         if "setup_action" in settings:
             sys.exit(1)
+        from feedforward.backends import CheckpointRequired
         from feedforward.privacy import redact
-        send("error", redact(str(exc)) or type(exc).__name__)
+        kind = "checkpoint_required" if isinstance(exc, CheckpointRequired) else "error"
+        send(kind, redact(str(exc)) or type(exc).__name__)
         sys.exit(1)
 
 

@@ -15,6 +15,10 @@ QUALITY = ("Fast", "Balanced", "High Quality", "Custom")
 LOOPMAP_ACCELERATION = ("auto", "balanced", "low_vram", "sparse", "off")
 
 
+class CheckpointRequired(RuntimeError):
+    """The selected gated checkpoint needs attention in Setup."""
+
+
 class Backend(Protocol):
     def __call__(self, frames: list[Path], settings: dict, cancel: Event, progress: Progress) -> "Result": ...
 

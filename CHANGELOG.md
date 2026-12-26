@@ -1,7 +1,11 @@
 # Changelog
 
-## 3.1.0 (2026-12-26)
+## 1.3.1 (2026-12-26)
 
+- Fixed a repeated Setup prompt for LoopMap and VGGT-Omega after restarting
+  LichtFeld Studio or changing **Cached weights only**. Reconstruction checks
+  the selected checkpoint automatically. Missing or invalid weights still
+  prompt you to complete Setup.
 - Choose **Mixed videos (regular + 360)** to reconstruct overlapping regular
   and stitched 360 clips of one location in a single COLMAP dataset.
 - Both clip types share a sampling rate and frame limit. VRAM estimates

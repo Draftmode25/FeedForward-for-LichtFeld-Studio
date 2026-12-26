@@ -13,6 +13,7 @@ import time
 import sys
 import tempfile
 
+from .backends import CheckpointRequired
 from .installer import interpreter, DependencyCheckError
 from .privacy import redact
 
@@ -141,6 +142,8 @@ def _run(settings, cancel, progress, signal, secret="", on_device=None):
                     progress(values[0], redact(values[1]))
                 elif kind == "device" and private and on_device is not None:
                     on_device(*values)
+                elif kind == "checkpoint_required" and not private:
+                    failure = CheckpointRequired(redact(values[0]))
                 elif kind == "error":
                     failure = redact(values[0])
                 elif kind == "setup" and private:
@@ -156,6 +159,8 @@ def _run(settings, cancel, progress, signal, secret="", on_device=None):
                     proc.wait()
         if cancel.is_set():
             raise InterruptedError()
+        if isinstance(failure, CheckpointRequired):
+            raise failure
         if proc.returncode or failure or result is None:
             if private:
                 raise RuntimeError("Model setup worker stopped. Repair dependencies or retry.")
