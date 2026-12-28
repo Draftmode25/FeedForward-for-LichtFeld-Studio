@@ -4,13 +4,11 @@
 estimates where the camera was for each frame, builds a point cloud and
 exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
 Studio. Start with regular video, [stitched 360 footage](SETUP.md#360-video),
-a mix of both, or ordered photos of the same scene.
+[a mix of both](SETUP.md#mixed-regular-and-360-videos), or ordered photos of the same scene.
 
-**New in 1.3.1.1** · Switch between regular, 360 and
-[mixed videos](SETUP.md#mixed-regular-and-360-videos) without reselecting
-clips during the session. In mixed mode, both types contribute to one COLMAP dataset.
-[Automatic masking](SETUP.md#automatic-masking)
-can exclude people from the seed cloud, depth maps and splat training.
+**New in 1.3.2** · [Skip blurry frames](#skip-blurry-frames) can now adapt
+to each clip or use a custom threshold. VGGT-Omega and LoopMap also offer
+[experimental Fastforks acceleration](SETUP.md#experimental-fastforks) on NVIDIA GPUs.
 
 **VRAM warning** · At the same FPS, Balanced 360 extraction produces eight
 times as many images as single-lens video. A GPU that handles a regular
@@ -101,10 +99,13 @@ with each asset. Original release files may lack embedded notices.
 On first use, **Iterative** selects **LoopMap** and **Feed-forward**
 defaults to **VGGT-Omega**. LoopMap always uses its built-in VGGT-Omega
 network. Switch to **Feed-forward** to choose among all three models.
-FeedForward remembers your model choices across launches.
+FeedForward remembers your model choices across launches and keeps your
+selected clips when you switch video modes during a session.
 
 LoopMap automatically uses [Triton acceleration](SETUP.md#loopmap-acceleration)
 when available. The first run can take longer while kernels compile.
+Fastforks is off by default. It can increase LoopMap VRAM use because
+its CUDA kernels run without RAM offload or token chunking.
 
 With LoopMap access, you can run it without a separate VGGT-Omega
 installation or approval. Only the
@@ -143,15 +144,16 @@ little about accuracy. Scale is relative.
 
 ### Skip blurry frames
 
-Turn on **Skip blurry frames** to filter candidate images before reconstruction.
-**Min. sharpness score** starts at 50. At that setting, a score of 49 is
-skipped and 50 passes the blur check. This is the variance of the grayscale
-Laplacian, a measure of edge detail. It can exceed 100 and is not a percentage.
+Turn on **Skip blurry frames** and choose a **Blur threshold**.
 
-Raise the minimum if blurry images remain. Lower it or disable filtering if
-you lose useful views, especially on plain walls. Resolution, texture and
-noise affect the score. Compare a short clip from the same camera before
-applying a threshold to a long walkthrough.
+- **Auto** adapts to the detail in each clip or image folder. Start here,
+  especially for high-resolution footage or clips from different cameras.
+- **Custom** shows **Min. sharpness score**. Raise the score to reject more
+  frames or lower it to keep more. The same minimum applies to every clip.
+
+The score measures edge detail using grayscale Laplacian variance. Texture,
+resolution and noise affect it. Check a short sample first, especially
+when filming plain walls. See the [filtering guide](SETUP.md#skip-blurry-frames).
 
 ### Automatic masking
 

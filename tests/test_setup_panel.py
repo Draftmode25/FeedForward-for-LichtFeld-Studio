@@ -34,6 +34,36 @@ class SetupPanelTests(unittest.TestCase):
         host.ui.open_url.reset_mock()
         host.ui.set_clipboard_text.reset_mock()
 
+    def test_blur_auto_custom_and_disabled(self):
+        panel, ui = self.panel, self.ui
+        ui.checkbox.return_value = False, False
+        panel._draw_blur_filter(ui)
+        ui.combo.assert_not_called()
+        ui.checkbox.return_value = True, True
+        ui.combo.return_value = False, 0
+        panel._draw_blur_filter(ui)
+        ui.combo.assert_called_once_with("Blur threshold", 0, ["Auto", "Custom"])
+        ui.input_float.assert_not_called()
+        self.assertEqual(panel.blur_threshold, 0)
+
+        ui.combo.return_value = True, 1
+        ui.input_float.return_value = True, 7.5
+        panel._draw_blur_filter(ui)
+        self.assertEqual(panel.blur_threshold, 7.5)
+        ui.combo.return_value = True, 0
+        panel._draw_blur_filter(ui)
+        self.assertEqual(panel.blur_threshold, 0)
+        self.assertEqual(ui.input_float.call_count, 1)
+        ui.combo.return_value = True, 1
+        ui.input_float.return_value = True, 0
+        panel._draw_blur_filter(ui)
+        self.assertEqual(ui.input_float.call_args.args[1], 7.5)
+        self.assertEqual(panel.blur_threshold, 0.1)
+        ui.checkbox.return_value = True, False
+        panel._draw_blur_filter(ui)
+        self.assertEqual(panel.blur_threshold, 0)
+        ui.text_wrapped.assert_not_called()
+
     def test_mask_defaults_and_training_mode(self):
         self.assertFalse(self.panel.auto_mask)
         self.assertNotIn("operator", self.panel._mask_settings())

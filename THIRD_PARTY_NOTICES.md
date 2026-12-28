@@ -65,6 +65,25 @@ provide the [license](LICENSES/Apache-2.0.txt) and mark modified files on
 redistribution. Upstream credits include DINOv2, VGGT and other work.
 Robbyant is the releasing team. No sole copyright owner is inferred.
 
+## Experimental Fastforks
+
+[Fastforks 0.5.1](https://github.com/kleinicke/fastforks/tree/544ddc7141cdda5a1b57e2dccb5de0674a28e3d4)
+by Florian Nick and contributors is an optional inference implementation.
+The plugin distributes no Fastforks code, wheels, kernels or checkpoints.
+The isolated environment can install `fastforks-core` and `fastforks-nc`
+0.5.1 from PyPI and fetch [CUDA kernels](https://huggingface.co/fastforks/kernel-libs).
+The wheels include multiple components with different terms. Retain the
+applicable license files and notices. Review the wheel metadata, individual
+model cards and binary terms before any separate redistribution.
+
+The [VGGT-Omega runner](https://github.com/kleinicke/fastforks/blob/544ddc7141cdda5a1b57e2dccb5de0674a28e3d4/src/fastforks/multiview/models/vggt_omega/card.toml)
+references Meta revision `48b23c8`. The [LoopMap runner](https://github.com/kleinicke/fastforks/blob/544ddc7141cdda5a1b57e2dccb5de0674a28e3d4/src/fastforks/multiview/models/loopmap/card.toml)
+references Meta revision `c9000a8307def5920f118fdb3dc70438f164d3f6`,
+which differs from the native adapter's source pin. Both runners use the
+same gated Meta checkpoint hashes as their respective native adapters.
+The FAIR noncommercial research license, acceptable use policy, attribution
+and applicable DINOv3 terms below remain in effect.
+
 ## Windows acceleration
 
 LoopMap setup optionally installs [triton-windows 3.4.0.post21](https://pypi.org/project/triton-windows/3.4.0.post21/).

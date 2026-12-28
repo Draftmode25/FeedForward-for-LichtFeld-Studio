@@ -236,7 +236,8 @@ class FeedForwardPanel(lf.ui.Panel):
         self._probe_backend = None
         self._video_probe = None
         self.blur_filter = False
-        self.blur_threshold = 50.0
+        self.custom_blur = False
+        self.custom_sharpness = 5.0
         self._reset_frame_limit()
         self.point_budget = 100_000
         self.conf_threshold = 1.5
@@ -516,6 +517,9 @@ class FeedForwardPanel(lf.ui.Panel):
                     raise RuntimeError("VRAM check changed. Review the memory warning before starting again.")
             if self._cancel.is_set():
                 raise InterruptedError()
+            if settings.get("fastforks"):
+                from ..backends.accelerator import install
+                install(settings, self._cancel, progress)
             try:
                 dataset = run_worker(settings, self._cancel, progress)
             except CheckpointRequired as exc:
@@ -903,6 +907,19 @@ class FeedForwardPanel(lf.ui.Panel):
                 s[key] = val
                 self.quality = 3
 
+        if self.key in ("omega", "loopmap"):
+            changed, enabled = ui.checkbox("Fastforks (experimental)", s.get("fastforks", False))
+            if changed:
+                self.quality = 3
+                if enabled:
+                    s["fastforks"] = True
+                else:
+                    s.pop("fastforks", None)
+            if enabled:
+                ui.text_wrapped("NVIDIA CUDA only. First use downloads optional packages and kernels. "
+                                "Meta research terms still apply. Results and memory use may vary.")
+                if self.key == "loopmap":
+                    ui.text_wrapped("No RAM offload or token chunking. Start with a short clip.")
         if self.key in ("lingbot1", "lingbot2"):
             control("keyframe_interval", "Persistent frame interval")
             self._tooltip(ui, "0 selects cache frames automatically. This does not skip training images.")
@@ -924,8 +941,9 @@ class FeedForwardPanel(lf.ui.Panel):
             if changed:
                 s["resize_mode"] = modes[idx]
                 self.quality = 3
-            control("autocast", "BF16 mixed precision")
-        elif self.key == "loopmap":
+            if not s.get("fastforks"):
+                control("autocast", "BF16 mixed precision")
+        if self.key == "loopmap" and not s.get("fastforks"):
             changed, idx = ui.combo(
                 "Acceleration",
                 LOOPMAP_ACCELERATION.index(s.get("accelerate", "auto")),
@@ -935,11 +953,13 @@ class FeedForwardPanel(lf.ui.Panel):
             if changed:
                 s["accelerate"] = LOOPMAP_ACCELERATION[idx]
                 self.quality = 3
+        if self.key == "loopmap":
             control("steps", "Maximum passes")
             control("adaptive_stop", "Adaptive stopping")
             with ui.column():
                 if s["adaptive_stop"]:
                     control("cutoff", "Latent RMSE cutoff")
+        if self.key == "loopmap" and not s.get("fastforks"):
             control("efficient", "Memory-efficient inference")
             with ui.column():
                 if s["efficient"]:
@@ -1316,6 +1336,8 @@ class FeedForwardPanel(lf.ui.Panel):
     def _start_block(self):
         if self._memory_override != self._memory_key():
             self._memory_override = None
+        if self.options.get("fastforks") and not uses_nvidia(self.key, self._hardware or {}):
+            return "Fastforks requires NVIDIA CUDA. Disable it to use this device."
         if self.mixed_video and not 0 < len(self._panorama_clips()) < len(self.video_paths):
             return "Add at least one regular video and one stitched 360 video."
         if self.auto_mask:
@@ -1439,7 +1461,7 @@ class FeedForwardPanel(lf.ui.Panel):
                 ui.text_colored("Near Windows memory limit", (1.0, 0.45, 0.25, 1.0))
                 ui.text_wrapped("New allocations can fail. Close other apps or use fewer views.")
         if (not self._busy() and self.key == "loopmap" and self.options.get("offload")
-                and self._target_views()):
+                and not self.options.get("fastforks") and self._target_views()):
             # Rough planning allowance based on local CUDA offload runs, not a hard limit.
             need = 3 + 0.05 * self._planned_count() * (self.options["resolution"] / 512)**2
             ui.text_wrapped(f"Rough additional RAM allowance for LoopMap offload: {need:.1f} GiB.")
@@ -1530,6 +1552,20 @@ class FeedForwardPanel(lf.ui.Panel):
             if not self.use_image_dir:
                 self._draw_coverage(ui)
 
+    @property
+    def blur_threshold(self):
+        return self.custom_sharpness if self.blur_filter and self.custom_blur else 0.0
+
+    def _draw_blur_filter(self, ui):
+        _, self.blur_filter = ui.checkbox("Skip blurry frames", self.blur_filter)
+        if not self.blur_filter:
+            return
+        _, mode = ui.combo("Blur threshold", int(self.custom_blur), ["Auto", "Custom"])
+        self.custom_blur = mode == 1
+        if self.custom_blur:
+            _, score = ui.input_float("Min. sharpness score", self.custom_sharpness, 0.1, 1.0, "%.1f")
+            self.custom_sharpness = max(0.1, score)
+
     def _draw_reconstruct(self, ui):
         if self._refresh_hardware_pending:
             self._refresh_hardware_pending = False
@@ -1546,17 +1582,7 @@ class FeedForwardPanel(lf.ui.Panel):
         )
         _, self.output_dir = ui.path_input("Output folder", self.output_dir, folder_mode=True)
         with ui.column():
-            _, self.blur_filter = ui.checkbox("Skip blurry frames", self.blur_filter)
-            if self.blur_filter:
-                _, self.blur_threshold = ui.input_float(
-                    "Min. sharpness score", self.blur_threshold, 1.0, 10.0, "%.1f"
-                )
-                self.blur_threshold = max(0.0, self.blur_threshold)
-                ui.text_wrapped("Higher values filter out more frames. Lower values keep more.")
-                self._tooltip(
-                    ui,
-                    "Laplacian variance, not a percentage. Resolution, texture and noise affect the score.",
-                )
+            self._draw_blur_filter(ui)
 
         with ui.column():
             self._draw_masking(ui)

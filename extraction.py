@@ -15,6 +15,7 @@ import time
 from fractions import Fraction
 from math import ceil, isfinite
 from pathlib import Path
+from statistics import median
 from typing import Callable
 
 
@@ -51,12 +52,22 @@ def _pil_image(path: Path):
         raise RuntimeError("Install Pillow or OpenCV to read image files.") from exc
 
 
+def _gray_frame(path: Path):
+    import cv2
+    import numpy as np
+
+    # imread can silently fail on Windows paths outside the active code page.
+    data = np.fromfile(path, dtype=np.uint8)
+    image = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
+    if image is None:
+        raise ValueError(f"Unreadable frame {path.name}")
+    return image
+
+
 def _sharpness(path: Path) -> float:
     cv2 = _cv2()
     if cv2 is not None:
-        image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-        if image is None:
-            return 0.0
+        image = _gray_frame(path)
         return float(cv2.Laplacian(image, cv2.CV_64F).var())
     try:
         import numpy as np
@@ -74,6 +85,19 @@ def _sharpness(path: Path) -> float:
         + pixels[1:-1, 2:]
     )
     return float(laplacian.var())
+
+
+def _filter_scores(scores, threshold):
+    if threshold > 0:
+        return [p for p, score in scores.items() if score >= threshold]
+    # Each clip has its own resolution, texture and compression. Ignore
+    # featureless frames when estimating typical detail for that clip.
+    groups = {}
+    for p, score in scores.items():
+        if score > 0:
+            groups.setdefault(p.parent, []).append(score)
+    cutoffs = {folder: 0.6 * median(values) for folder, values in groups.items()}
+    return [p for p, score in scores.items() if score > 0 and score >= cutoffs[p.parent]]
 
 
 def _write_jpeg(source: Path, destination: Path) -> None:
@@ -393,15 +417,23 @@ def extract_frames(
             raise RuntimeError(
                 "Blur filtering requires opencv-python. Install it, or turn off the blur filter."
             )
-        kept: list[Path] = []
-        for i, candidate in enumerate(candidates, 1):
-            _cancelled(cancel)
-            if not blur_filter or _sharpness(candidate) >= blur_threshold:
-                kept.append(candidate)
-            if i % 20 == 0:
-                progress(0.15 + 0.03 * i / max(1, len(candidates)), f"Filtering frames {i}/{len(candidates)}")
+        kept = candidates
+        scores = {}
+        if blur_filter:
+            for i, candidate in enumerate(candidates, 1):
+                _cancelled(cancel)
+                scores[candidate] = _sharpness(candidate)
+                if i % 20 == 0:
+                    progress(0.15 + 0.03 * i / len(candidates), f"Filtering frames {i}/{len(candidates)}")
+            kept = _filter_scores(scores, blur_threshold)
+            progress(0.18, f"Blur filter kept {len(kept)} of {len(candidates)} frames")
         if len(kept) < minimum:
-            raise ValueError(f"This backend needs at least {minimum} usable frames; found {len(kept)}.")
+            hint = ""
+            if scores and len(kept) < len(scores):
+                hint = f" Best sharpness among {len(scores)} frames was {max(scores.values()):.2f}."
+                hint += (" Switch Blur threshold to Auto or lower the minimum sharpness score."
+                         if blur_threshold else " Try more samples or turn off Skip blurry frames.")
+            raise ValueError(f"This backend needs at least {minimum} usable frames; found {len(kept)}.{hint}")
         if keep_each_clip:
             by_clip = {}
             for path in kept:
@@ -499,9 +531,7 @@ def adaptive_selection(paths, limit, minimum, cancel, progress):
     prev = None
     for i, path in enumerate(paths):
         _cancelled(cancel)
-        gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-        if gray is None:
-            raise ValueError(f"Unreadable frame {path.name}")
+        gray = _gray_frame(path)
         gray = cv2.resize(gray, (384, 240), interpolation=cv2.INTER_AREA)
         scores.append(np.log1p(cv2.Laplacian(gray, cv2.CV_32F).var()))
         gap = 0.0

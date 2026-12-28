@@ -129,18 +129,14 @@ def reconstruct(frames, settings, cancel, progress):
     from loopmap import AdaptiveStoppingConfig, LoopMapper, MemoryEfficientInference, load_image_sequence
 
     progress(0.22, "Loading the LoopMap checkpoint")
-    requested = settings.get("accelerate", "auto")
-    mapper = LoopMapper.from_checkpoint(
-        checkpoint(settings),
-        device=namespace(target),
-        accelerate=requested,
-        memory_efficient=_memory_options(settings, MemoryEfficientInference),
-    )
-    accel = mapper.accelerated_inference
-    memory = mapper.memory_efficient_inference
-    mode = accel.preset if accel else "off"
-    engine = "mlx" if target == "mlx" else (accel.backend if accel else "pytorch")
-    label = f"{target} / {engine} ({mode})"
+    ckpt = checkpoint(settings)
+    if not settings.get("fastforks"):
+        mapper = LoopMapper.from_checkpoint(
+            ckpt,
+            device=namespace(target),
+            accelerate=settings.get("accelerate", "auto"),
+            memory_efficient=_memory_options(settings, MemoryEfficientInference),
+        )
     progress(0.27, f"LoopMap preparing {len(frames):,} input views")
     mixed = "panorama_clips" in settings
     if mixed:
@@ -155,6 +151,17 @@ def reconstruct(frames, settings, cancel, progress):
             transforms.append((meta.source_to_inference, meta.inference_hw[::-1]))
     if cancel.is_set():
         raise InterruptedError()
+    if settings.get("fastforks"):
+        from .accelerator import predict
+        values, diagnostics = predict(images, ckpt, settings, cancel, progress)
+        poses, K, depths, _ = values
+        # Export backprojects from camera-Z depth in the same way as Omega.
+        return _views(frames, transforms, mixed, poses, K, depths, [None] * len(frames), diagnostics)
+    accel = mapper.accelerated_inference
+    memory = mapper.memory_efficient_inference
+    mode = accel.preset if accel else "off"
+    engine = "mlx" if target == "mlx" else (accel.backend if accel else "pytorch")
+    label = f"{target} / {engine} ({mode})"
     steps = settings["steps"]
     stop = (
         AdaptiveStoppingConfig(cutoff=settings["cutoff"], max_steps=steps)
@@ -168,24 +175,6 @@ def reconstruct(frames, settings, cancel, progress):
     if result is None:
         raise RuntimeError("LoopMap did not decode a stopping pass.")
     progress(0.81, f"LoopMap completed {run.executed_steps} passes")
-    views = []
-    for path, (transform, grid), pose, K, d, xyz in zip(
-        frames,
-        transforms,
-        result.camera_to_world,
-        result.intrinsics,
-        result.depth,
-        result.points,
-        strict=True,
-    ):
-        v = view(path, transform, pose, K, d, None, grid)
-        if mixed:
-            import numpy as np
-            from ..colmap import _sample_grid
-
-            _, v.mask = _sample_grid(np.linalg.inv(v.transform), v.size[::-1], v.depth.shape[::-1])
-        v.world = array(xyz)
-        views.append(v)
     diagnostics = dict(
         passes=run.executed_steps,
         stop_step=run.stop_step,
@@ -195,4 +184,22 @@ def reconstruct(frames, settings, cancel, progress):
         quantized_weights=bool(memory and memory.quantize_weights),
         chunk_tokens=memory.chunk_tokens if memory else None,
     )
+    return _views(frames, transforms, mixed, result.camera_to_world, result.intrinsics,
+                  result.depth, result.points, diagnostics)
+
+
+def _views(frames, transforms, mixed, poses, intrinsics, depths, points, diagnostics):
+    views = []
+    for path, (transform, grid), pose, K, d, xyz in zip(
+        frames, transforms, poses, intrinsics, depths, points, strict=True
+    ):
+        v = view(path, transform, pose, K, d, None, grid)
+        if mixed:
+            import numpy as np
+            from ..colmap import _sample_grid
+
+            _, v.mask = _sample_grid(np.linalg.inv(v.transform), v.size[::-1], v.depth.shape[::-1])
+        if xyz is not None:
+            v.world = array(xyz)
+        views.append(v)
     return Result(views, diagnostics)

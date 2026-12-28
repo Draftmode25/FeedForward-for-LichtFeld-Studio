@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.2 (2026-12-28)
+
+### Blur filtering
+
+- Fixed a failure where **Skip blurry frames** could reject every frame
+  of a high-resolution video. **Auto** calculates a threshold for each clip
+  or image folder. **Custom** shows a fixed minimum sharpness score.
+- The panel remembers the custom score when switching modes. Errors now
+  distinguish unreadable frames from low scores and offer recovery steps.
+  Frame scoring also handles Unicode paths on Windows.
+
+### Experimental Fastforks acceleration
+
+- VGGT-Omega and LoopMap can use Fastforks 0.5.1 on supported NVIDIA CUDA
+  GPUs. Enable it under **Advanced model settings**. It is off by default.
+  First use downloads separate packages and kernels. The existing gated
+  checkpoints and Meta noncommercial research terms still apply.
+- Fastforks replaces LoopMap's native acceleration, RAM offload and token
+  chunking. VRAM use can increase. Results and speed vary by scene and GPU.
+  Start with a short clip. Large 360 jobs and other GPU configurations
+  were not benchmarked for this release.
+- Dataset manifests record the inference engine for experimental runs
+  and separate COLMAP export time. The comparison tool reports both.
+
 ## 1.3.1.1 (2026-12-26)
 
 - FeedForward remembers selected clips during the session when you switch

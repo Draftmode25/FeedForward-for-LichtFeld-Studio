@@ -51,7 +51,7 @@ def signature(s):
 
 PUBLIC_SETTINGS = frozenset("""
 backend input_is_images max_frames fresh adaptive stride support voxel outliers tolerance refine
-offline fps blur_filter blur_threshold point_budget conf_threshold geometry_preset write_depth_maps auto_level
+offline fps blur_filter blur_threshold blur_policy fastforks point_budget conf_threshold geometry_preset write_depth_maps auto_level
 """.split())
 
 
@@ -133,7 +133,8 @@ def infer(frames, settings, cancel, progress, metrics):
     elif target == "cpu":
         message += ". CPU reconstruction can be slow and needs substantial system memory."
     progress(0.20, message)
-    settings = dict(settings, offline=True, _target=target)
+    settings = dict(settings, offline=settings.get("offline", False) if settings.get("fastforks") else True,
+                    _target=target)
     reconstruct: Backend = importlib.import_module(f".backends.{spec.key}", __package__).reconstruct
     start = monotonic()
     try:
@@ -185,6 +186,14 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
 
     start = monotonic()
     validate(settings)
+    if settings.get("blur_filter") and not settings.get("blur_threshold"):
+        settings = dict(settings, blur_threshold=0.0, blur_policy="per-clip-median-0.6")
+    if settings.get("fastforks"):
+        from .backends.accelerator import VERSION, REVISION, LOOPMAP_BASE
+        settings = dict(settings, fastforks_revision=REVISION)
+        # Hidden native controls have no effect on this runner or its cache.
+        for key in ("efficient", "offload", "chunk_tokens", "accelerate", "autocast"):
+            settings.pop(key, None)
     if settings.get("auto_mask"):
         from .masking import metadata, validate as validate_masks
         validate_masks(settings["auto_mask"])
@@ -232,7 +241,7 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
             is_image_dir=settings["input_is_images"],
             fps=settings.get("fps", 3.0),
             blur_filter=settings.get("blur_filter", False),
-            blur_threshold=settings.get("blur_threshold", 50.0),
+            blur_threshold=settings.get("blur_threshold", 0.0),
             max_frames=settings["max_frames"],
             minimum=minimum,
             adaptive=settings.get("adaptive", False),
@@ -304,7 +313,9 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
         metrics["trajectory"] = trajectory(trajectory_views) if len(trajectory_views) > 1 else dict(
             median_step=0.0, max_step=0.0, possible_jumps=[], stationary=True
         )
+        export_start = monotonic()
         export_colmap(stage, result, settings, cancel, progress, metrics)
+        metrics["export_seconds"] = monotonic() - export_start
         metrics["sparse_hashes"] = {n: digest(stage / "sparse/0" / n) for n in SPARSE_FILES}
         metrics["frames"] = [
             dict(
@@ -318,6 +329,12 @@ def run_pipeline(settings, cancel, progress: Progress, *, staging=None, memory_p
             for v in views
         ]
         metrics["model_usage"] = usage(spec, settings.get("checkpoint"))
+        if settings.get("fastforks"):
+            metrics["model_usage"].update(
+                inference_engine=f"Fastforks {VERSION} (experimental CUDA kernels)",
+                engine_source=f"https://github.com/kleinicke/fastforks/tree/{REVISION}",
+                engine_model_base=LOOPMAP_BASE if spec.key == "loopmap" else spec.revision,
+            )
         text = notice(metrics["model_usage"])
         if settings.get("auto_mask"):
             from .masking import usage_notice

@@ -450,9 +450,21 @@ sharpness, tracked motion, track loss and residual flow after a homography.
 It retains the first and last usable views. These are parallax cues, not
 measurements of translation. Inspect turns and low-texture sections.
 
-With **Skip blurry frames** enabled, images below **Min. sharpness score**
-are skipped. The default is 50. This is Laplacian variance, an edge detail
-score that can exceed 100. Lower it if smooth surfaces lose too many views.
+### Skip blurry frames
+
+Enable **Skip blurry frames** to reveal **Blur threshold**. For 360 video,
+filtering happens before each panorama is split into views.
+
+**Auto** is the default. It scores each clip or image folder separately and
+rejects frames with no edge detail or less than 60% of the median positive
+Laplacian variance. Uniformly soft shots may still pass, and smooth walls
+may be skipped.
+
+**Custom** reveals **Min. sharpness score**. It starts at 5.0 and accepts
+values from 0.1 upward. This fixed minimum applies to all clips. Switching
+to Auto and back restores the last custom value during the session.
+If too few frames pass, lower the minimum or switch to Auto. The previous
+fixed default of 50 could reject an entire high-resolution clip.
 
 ### System RAM and progress
 
@@ -546,6 +558,30 @@ devices so matching previous results are not reused.
 
 See the [upstream platform notes](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/docs/installation.md).
 CPU and NVIDIA execution were checked with small test models. ROCm, XPU, MPS, MLX and older NVIDIA SM70/75 GPUs are untested on real hardware here and may fail. See the [validation limits](CHANGELOG.md#experimental-hardware-support).
+
+### Experimental Fastforks
+
+Select **VGGT-Omega** or **LoopMap**, choose quality first, then enable
+**Advanced model settings > Fastforks (experimental)**. This opt-in
+setting uses Fastforks 0.5.1 CUDA kernels. Changing quality presets or
+models restores native inference. Start with a short clip. Use an NVIDIA
+GPU with compute capability 8.0 or newer and a recent driver. Hardware
+and driver support varies. Disable the option to return to native inference.
+
+The first online run installs optional packages and fetches GPU-specific
+kernels. Complete the usual gated model setup first. **Cached weights only**
+also requires the optional packages and kernels to be cached. No additional
+model checkpoint is needed. The same Meta noncommercial research and
+acceptable use terms apply to the models and results.
+
+VGGT-Omega uses the runner's precision and patch budget. Long-side grids
+can be rounded internally. LoopMap retains the pass limit and stopping
+controls, but replaces native acceleration, RAM offload and chunking.
+The kernels can sample attention on large scenes. Results, memory use and
+timings can differ. Keep the VRAM warning enabled, especially for 360 input.
+Compare equivalent settings on the same frames using `feedforward.json`.
+Reported inference time includes model loading and preprocessing.
+`export_seconds` measures COLMAP export separately.
 
 ### LoopMap acceleration
 

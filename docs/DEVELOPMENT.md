@@ -192,6 +192,19 @@ job = dict(spec.options(0), input_is_images=True, input_path="/data/frames",
 print(runtime.run_worker(job, cancel, print))
 ```
 
+For blur filtering, set `blur_filter=True`. An omitted or zero
+`blur_threshold` selects Auto. A positive value selects Custom.
+The panel remembers the custom value separately from the active threshold.
+
+For experimental VGGT-Omega or LoopMap comparisons on NVIDIA CUDA, set
+`fastforks=True` in the job. The panel installs optional packages before
+launching the worker. A standalone caller must first run
+`accelerator.install(job, cancel, print, uv=shutil.which("uv"))` using
+`accelerator` from the plugin's `backends` package. The first installation
+and kernel fetch require an online job unless both are already cached.
+Compare the same ordered image hashes and check `diagnostics`,
+`inference_seconds`, `export_seconds` and `peak_allocated_gib` in each manifest.
+
 The parent uses a separate environment under ~/.lichtfeld/feedforward/envs.
 Do not invoke these steps inside an active plugin or reuse confidential
 credentials as job settings. No gated checkpoint is downloaded implicitly.

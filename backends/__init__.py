@@ -251,6 +251,10 @@ MODELS = {
 def estimate_gib(s, count):
     """Planning estimates only. Meta slopes approximate published 624x416 peaks."""
     n = count * (s.get("resolution", 512) / 512) ** 2
+    if s.get("fastforks"):
+        # No host offload with kernels. Keep conservative native planning
+        # numbers until we have validated long sequences.
+        return 6 + n * (0.084 if s["backend"] == "loopmap" else 0.075)
     if s["backend"] == "omega":
         return 6 + n * (0.075 if s["autocast"] else 0.15)
     if s["backend"] == "loopmap":
@@ -263,6 +267,8 @@ def estimate_gib(s, count):
 
 
 def validate(s):
+    if s.get("fastforks") and s["backend"] not in ("omega", "loopmap"):
+        raise ValueError("Fastforks requires VGGT-Omega or LoopMap.")
     if s["backend"] == "loopmap" and s.get("accelerate", "auto") not in LOOPMAP_ACCELERATION:
         raise ValueError("Unknown LoopMap acceleration preset.")
     spec = MODELS[s["backend"]]

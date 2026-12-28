@@ -28,6 +28,14 @@ Saved datasets include masks, hashes, model identifiers and settings.
 
 ## When connections occur
 
+Enabling experimental Fastforks installs optional packages from PyPI
+under the selected environment's `optional/` folder. Its CUDA loader
+may request GPU-specific kernel binaries from Hugging Face
+(`fastforks/kernel-libs`) and cache them in the user Fastforks cache.
+FeedForward passes the verified checkpoint locally. **Cached weights only**
+blocks installation of missing Fastforks packages and sets
+`FASTFORKS_OFFLINE=1` for kernel loading.
+
 An explicit masking download requests public files from Hugging Face
 without a sign-in. Detailed also installs dependencies from PyPI using
 uv. Each preset has a directory in `~/.lichtfeld/feedforward/masking/`.

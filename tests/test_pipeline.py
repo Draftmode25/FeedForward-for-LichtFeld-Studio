@@ -441,7 +441,7 @@ class PipelineTests(unittest.TestCase):
         np.testing.assert_array_equal(predicted[0].K, self.K)
 
     def test_blur_rejection(self):
-        with self.assertRaisesRegex(ValueError, "usable frames"):
+        with self.assertRaisesRegex(ValueError, "usable frames.*Best sharpness.*Auto"):
             extract_frames(
                 self.source,
                 self.root / "out",
@@ -453,6 +453,74 @@ class PipelineTests(unittest.TestCase):
                 cancel=self.cancel,
                 progress=quiet,
             )
+
+    def test_auto_sharpness_per_clip_preserves_order_and_absolute_override(self):
+        from feedforward.extraction import _filter_scores
+        paths = [Path(clip) / str(i) for clip in ("4K", "HD") for i in range(4)]
+        scores = dict(zip(paths, [0, 1, 8, 12, 15, 50, 80, 100]))
+        self.assertEqual(_filter_scores(scores, 0), paths[2:4] + paths[5:])
+        self.assertEqual(_filter_scores(scores, 50), paths[5:])
+        self.assertEqual(_filter_scores({paths[0]: 0.0}, 0), [])
+
+    def test_auto_sharpness_rejects_blur_and_blank_on_unicode_path(self):
+        from PIL import ImageFilter
+        from feedforward.extraction import _sharpness
+        sharp = Image.fromarray(np.uint8((np.indices((128, 128))[1] // 8 % 2) * 220))
+        for path in self.frames[:5]:
+            sharp.save(path)
+        sharp.filter(ImageFilter.GaussianBlur(5)).save(self.frames[5])
+        out = self.root / "frames_\u753b"
+        ids = []
+        found = extract_frames(self.source, out / "images", is_image_dir=True, fps=3, blur_filter=True,
+                               blur_threshold=0, max_frames=8, minimum=2, source_ids=ids,
+                               cancel=self.cancel, progress=quiet)
+        self.assertEqual(ids, [p.name for p in self.frames[:5]])
+        self.assertEqual(len(found), 5)
+        bad = out / "broken.jpg"
+        bad.write_bytes(b"invalid")
+        with self.assertRaisesRegex(ValueError, "Unreadable frame"):
+            _sharpness(bad)
+
+    def test_fastforks_is_opt_in_and_has_no_offload_discount(self):
+        from feedforward.backends import estimate_gib
+        from feedforward.backends.accelerator import options, install
+        from feedforward.licensing import receipt
+        for spec in MODELS.values():
+            self.assertFalse(spec.options().get("fastforks"))
+        with self.assertRaisesRegex(ValueError, "Fastforks"):
+            validate(dict(self.settings, fastforks=True))
+        s = MODELS["loopmap"].options()
+        fast = dict(s, fastforks=True, adaptive_stop=False, offline=True)
+        self.assertGreater(estimate_gib(fast, 120), estimate_gib(s, 120))
+        self.assertEqual(options(fast, 288, 512), ("loopmap", dict(long_side=512, max_steps=8, cutoff=0)))
+        self.assertEqual(options(s, 288, 512)[1]["cutoff"], s["cutoff"])
+        self.assertEqual(options(MODELS["omega"].options(), 288, 512)[1]["area_side"], 384)
+        with self.assertRaises(PermissionError):
+            install(fast, self.cancel, quiet)
+        receipt(MODELS["loopmap"]).touch()
+        with patch("feedforward.installer._run") as run:
+            with self.assertRaisesRegex(RuntimeError, "online"):
+                install(fast, self.cancel, quiet)
+            run.assert_not_called()
+
+    def test_fastforks_separate_cache_and_notice(self):
+        from feedforward.licensing import receipt
+        from feedforward.backends.accelerator import VERSION, REVISION, LOOPMAP_BASE
+        for key in ("omega", "loopmap"):
+            spec = MODELS[key]
+            receipt(spec).touch()
+            s = dict(self.settings, **spec.options())
+            with patch("feedforward.pipeline.infer",
+                       side_effect=lambda frames, *_: Result(self.views(frames), {})):
+                native = run_pipeline(s, self.cancel, quiet)
+                accelerated = run_pipeline(dict(s, fastforks=True), self.cancel, quiet)
+            self.assertNotEqual(native, accelerated)
+            meta = json.loads((accelerated / "feedforward.json").read_text(encoding="utf8"))
+            self.assertTrue(meta["settings"]["fastforks"])
+            self.assertNotIn("offload", meta["settings"])
+            text = (accelerated / "MODEL_USAGE_NOTICE.txt").read_text(encoding="utf8")
+            for value in (spec.license, REVISION, VERSION, LOOPMAP_BASE if key == "loopmap" else spec.revision):
+                self.assertIn(value, text)
 
     def test_every_export_includes_correct_terms_without_authentication_data(self):
         from feedforward.licensing import receipt, VERSION

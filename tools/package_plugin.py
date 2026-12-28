@@ -9,7 +9,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 FILES = """
 __init__.py colmap.py extraction.py installer.py native_runtime.py panorama.py pipeline.py
-mask_models.py masking.py
+mask_models.py masking.py backends/accelerator.py
 compute.py licensing.py privacy.py model_access.py refinement.py runtime.py worker.py pyproject.toml LICENSE LICENSES/CC-BY-NC-4.0.txt
 COPYRIGHT PRIVACY.md LICENSES/Apache-2.0.txt LICENSES/DINOv3-License.txt
 LICENSES/FAIR-Noncommercial-Research-License-v1.txt

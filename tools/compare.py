@@ -41,9 +41,11 @@ def compare(roots):
         yield dict(
             dataset=root.name,
             backend=m["backend"],
+            engine=m.get("diagnostics", {}).get("engine", "native"),
             images=len(hashes),
             seconds=m["duration_seconds"],
             inference_s=m["inference_seconds"],
+            export_s=m.get("export_seconds"),
             peak_gib=m["peak_allocated_gib"],
             points=m["points"],
             mean_confidence=(m.get("confidence") or {}).get("mean"),
