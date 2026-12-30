@@ -14,6 +14,7 @@ or follow the steps for [the Marketplace](#install-from-lichtfeld-studio) or [a 
 - [Check hardware, storage and model requirements](#hardware-and-storage)
 - [Choose a reconstruction method](#choose-a-reconstruction-method)
 - [Install packages and model weights](#model-access)
+- [Upgrade LoopMap in 1.3.3](#upgrading-loopmap-in-133)
 - [Find the sign-in code](#sign-in-with-a-browser)
 - [Check model approval and download](#request-access-and-download)
 - [Troubleshoot setup](#if-setup-stops)
@@ -54,6 +55,17 @@ Copy the new URL below.
 4. Open **Setup**. Check the detected GPU and available storage. See
    [Hardware and storage](#hardware-and-storage) for the Windows prerequisites,
    including the additional build tools for LingBot-Map 2.0.
+
+## Upgrading LoopMap in 1.3.3
+
+After updating FeedForward, open **Setup** and select **Iterative** and
+**LoopMap**. Review the local acknowledgement if prompted. It is tied to
+the LoopMap code revision. The license and model weights are unchanged.
+
+Choose **Install Dependencies** if shown. This step needs an internet
+connection to fetch the updated code. You can reuse the verified checkpoint
+or select your existing local file. Run a new reconstruction to use the
+updated preprocessing. Previously exported datasets stay unchanged.
 
 ## Choose a reconstruction method
 
@@ -226,7 +238,7 @@ minimum number of usable views left after sampling and filtering.
 
 | Model | Compute and memory | Minimum views | Setup |
 | --- | --- | ---: | --- |
-| [LoopMap](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/docs/installation.md) | CUDA compute capability 7.0+ or [another supported device](#loopmap-devices). No fixed VRAM check. | 2 | Hugging Face approval for LoopMap only. |
+| [LoopMap](https://github.com/facebookresearch/loopmap/blob/e0c9bdab1cff5ddd8823a269ac3f5178cf75a3ae/docs/installation.md) | CUDA compute capability 7.0+ or [another supported device](#loopmap-devices). No fixed VRAM check. | 2 | Hugging Face approval for LoopMap only. |
 | [LingBot-Map 1.0](https://github.com/Robbyant/lingbot-map/tree/238d9d73725a60b38de36b305494a8464f73dbb6) | NVIDIA CUDA, native BF16, 8 GiB VRAM | 8 | Public weights. Uses PyTorch attention. |
 | [LingBot-Map 2.0](https://github.com/Robbyant/lingbot-map-v2/tree/6d38be3d17a5ed926d6e1f9edc2eb23e9e7d94cf) | NVIDIA CUDA, native BF16, 8 GiB VRAM | 8 | Public weights. Requires FlashInfer build tools below. |
 | [VGGT-Omega](https://github.com/facebookresearch/vggt-omega/tree/48b23c8ce72c9a8fcf987f0d7f43d8e4870759f6) | NVIDIA CUDA, native BF16, 8 GiB VRAM | 2 | Separate Hugging Face approval. |
@@ -278,7 +290,15 @@ For clips of the same type, use **Add videos** and **Move up** to arrange overla
 views of the same scene in capture order for one COLMAP dataset. Landscape capture works best
 with LingBot 2's landscape center crop. The plugin keeps the oriented
 training dimensions. Standard RGB JPEGs without rotation are copied intact.
-Other images become high-quality JPEGs. Outside mixed mode, use one aspect ratio for LoopMap.
+Other images become high-quality JPEGs.
+
+For regular video and image folders, LoopMap fits the oriented inputs to
+one shared grid by cropping edges before resizing. This avoids stretching
+non-square frames to the nearest model resolution. Keep important details
+away from the edges, especially when combining portrait and landscape shots.
+The exported images keep their oriented dimensions. FeedForward maps camera
+intrinsics and depth back to those images. The 360 and mixed modes keep
+their square preprocessing.
 
 FeedForward remembers clips for the current session, even when you switch
 models or visit **Image folder**. **Single video** shows the first regular
@@ -556,7 +576,7 @@ Explicit requests fail if the device is unavailable. Inference errors
 do not trigger an automatic CPU rerun. Use a fresh dataset when comparing
 devices so matching previous results are not reused.
 
-See the [upstream platform notes](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/docs/installation.md).
+See the [upstream platform notes](https://github.com/facebookresearch/loopmap/blob/e0c9bdab1cff5ddd8823a269ac3f5178cf75a3ae/docs/installation.md).
 CPU and NVIDIA execution were checked with small test models. ROCm, XPU, MPS, MLX and older NVIDIA SM70/75 GPUs are untested on real hardware here and may fail. See the [validation limits](CHANGELOG.md#experimental-hardware-support).
 
 ### Experimental Fastforks

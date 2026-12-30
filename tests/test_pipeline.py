@@ -133,6 +133,56 @@ class PipelineTests(unittest.TestCase):
             np.testing.assert_allclose(source_K(v), self.K)
             validate_views([v], self.frames[:1])
 
+    @unittest.skipUnless(importlib.util.find_spec("loopmap"), "needs the pinned LoopMap environment")
+    def test_loopmap_crop_exif_and_calibrated_colmap(self):
+        from feedforward.backends.loopmap import _prepare_sequence
+        from feedforward.colmap import camera_lines
+        from feedforward.extraction import _write_jpeg
+
+        # The first JPEG is a landscape capture stored sideways. EXIF must
+        # be applied exactly once, even when the other images are upright.
+        source = self.root / "sideways.jpg"
+        exif = Image.Exif()
+        exif[274] = 6
+        Image.new("RGB", (520, 800)).save(source, exif=exif)
+        _write_jpeg(source, self.frames[0])
+        Image.new("RGB", (800, 520)).save(self.frames[1])
+        Image.new("RGB", (520, 800)).save(self.frames[2])
+        frames = self.frames[:3]
+        s = dict(resolution=512, loopmap_principal_points=[[359.5, 239.5], None, None])
+        images, transforms, details = _prepare_sequence(frames, s, self.cancel)
+        self.assertEqual(images.shape[0], 3)
+        self.assertGreater(images.shape[3], images.shape[2])
+        self.assertTrue(details["principal_points_supplied"])
+        for i, (path, (T, (w, h)), box) in enumerate(zip(frames, transforms, details["crop_boxes_xyxy"])):
+            left, top, right, bottom = box
+            self.assertAlmostEqual((right-left) / (bottom-top), w / h, delta=0.004)
+            np.testing.assert_allclose(T @ [left-0.5, top-0.5, 1], [-0.5, -0.5, 1], atol=1e-8)
+            np.testing.assert_allclose(T @ [right-0.5, bottom-0.5, 1], [w-0.5, h-0.5, 1])
+            K = np.array([[300, 0, (w-1)/2], [0, 300, (h-1)/2], [0, 0, 1]])
+            v = view(path, T, np.eye(4), K, np.ones((h, w)), None, (w, h))
+            line, _ = camera_lines(i+1, v, np.eye(3))
+            parts = line.split()
+            self.assertEqual(tuple(map(int, parts[2:4])), (800, 520) if i < 2 else (520, 800))
+            np.testing.assert_allclose(list(map(float, parts[4:])), [
+                300*(right-left)/w, 300*(bottom-top)/h, (left+right)/2, (top+bottom)/2])
+            if i == 0:
+                np.testing.assert_allclose(list(map(float, parts[6:])), [360, 240], atol=0.5)
+        with self.assertRaisesRegex(ValueError, "principal_points"):
+            _prepare_sequence(frames, dict(s, loopmap_principal_points=[None]), self.cancel)
+
+    def test_loopmap_preserves_panorama_and_mixed_canvas(self):
+        from feedforward.backends.loopmap import _prepare_sequence
+        for extra in ({}, {"panorama_clips": [2]}):
+            s = dict(panorama=True, resolution=384, **extra)
+            with patch("feedforward.backends.loopmap._mixed_sequence", return_value=("batch", [])) as prepare:
+                batch, _, info = _prepare_sequence(self.frames, s, self.cancel)
+                prepare.assert_called_once_with(self.frames, 384, self.cancel)
+                self.assertEqual(batch, "batch")
+                self.assertEqual(info["preprocessing"], "square_bicubic")
+            with self.assertRaisesRegex(ValueError, "principal points"):
+                _prepare_sequence(self.frames, dict(s, loopmap_principal_points=[]), self.cancel)
+
     def test_loopmap_progress_observes_passes_and_restores_model(self):
         from feedforward.backends.loopmap import _pass_progress
 

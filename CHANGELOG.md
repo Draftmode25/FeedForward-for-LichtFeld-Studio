@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.3 (2026-12-30)
+
+- Updated LoopMap to [Meta's aspect-preserving loader](https://github.com/facebookresearch/loopmap/pull/39)
+  for regular videos and image folders, including the Fastforks path.
+  Inference crops are mapped back to the original oriented training images
+  for COLMAP and depth export. The 360 and mixed paths keep their square
+  preprocessing.
+- Regular inputs can combine portrait and landscape images. LoopMap uses
+  the oriented image dimensions to select a shared grid and records each
+  crop in `feedforward.json`. [Calibrated worker jobs](docs/DEVELOPMENT.md)
+  can supply per-image principal points for off-center crops.
+- The LoopMap code revision changed. Review the local acknowledgement
+  when prompted and [update dependencies](SETUP.md#upgrading-loopmap-in-133)
+  in Setup. The license and model weights are unchanged.
+
 ## 1.3.2 (2026-12-28)
 
 ### Blur filtering

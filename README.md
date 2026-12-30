@@ -6,9 +6,10 @@ exports a COLMAP-format dataset ready for Gaussian splat training in LichtFeld
 Studio. Start with regular video, [stitched 360 footage](SETUP.md#360-video),
 [a mix of both](SETUP.md#mixed-regular-and-360-videos), or ordered photos of the same scene.
 
-**New in 1.3.2** · [Skip blurry frames](#skip-blurry-frames) can now adapt
-to each clip or use a custom threshold. VGGT-Omega and LoopMap also offer
-[experimental Fastforks acceleration](SETUP.md#experimental-fastforks) on NVIDIA GPUs.
+**New in 1.3.3** · LoopMap now preserves the aspect ratio of regular video
+frames and photos by cropping edges when needed for inference. Exported
+images keep their full dimensions. [Upgrading LoopMap](SETUP.md#upgrading-loopmap-in-133)
+reuses your existing model weights.
 
 **VRAM warning** · At the same FPS, Balanced 360 extraction produces eight
 times as many images as single-lens video. A GPU that handles a regular
@@ -104,7 +105,9 @@ selected clips when you switch video modes during a session.
 
 LoopMap automatically uses [Triton acceleration](SETUP.md#loopmap-acceleration)
 when available. The first run can take longer while kernels compile.
-Fastforks is off by default. It can increase LoopMap VRAM use because
+[Experimental Fastforks acceleration](SETUP.md#experimental-fastforks)
+is available for VGGT-Omega and LoopMap on NVIDIA GPUs. It is off by
+default and can increase LoopMap VRAM use because
 its CUDA kernels run without RAM offload or token chunking.
 
 With LoopMap access, you can run it without a separate VGGT-Omega

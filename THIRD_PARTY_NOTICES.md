@@ -36,9 +36,9 @@ directly from GitHub and Hugging Face respectively.
 
 ### LoopMap
 
-- [facebookresearch/loopmap](https://github.com/facebookresearch/loopmap/tree/7b8a2a7762b6545a3fb1912db3787881d6349a1a) at `7b8a2a7762b6545a3fb1912db3787881d6349a1a`
+- [facebookresearch/loopmap](https://github.com/facebookresearch/loopmap/tree/e0c9bdab1cff5ddd8823a269ac3f5178cf75a3ae) at `e0c9bdab1cff5ddd8823a269ac3f5178cf75a3ae`
 - [facebook/loopmap model card](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/README.md) at `62fda9617533dc0da792a8ac0062b5fb86dfd051`
-- [FAIR Noncommercial Research License v1 source terms](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE). Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads.
+- [FAIR Noncommercial Research License v1 source terms](https://github.com/facebookresearch/loopmap/blob/e0c9bdab1cff5ddd8823a269ac3f5178cf75a3ae/LICENSE). Noncommercial research only, including results and outputs. No commercial uses. Follow the FAIR Acceptable Use Policy. Individual Hub approval required for gated downloads.
 - [Checkpoint terms](https://huggingface.co/facebook/loopmap/blob/62fda9617533dc0da792a8ac0062b5fb86dfd051/LICENSE)
 
 The two Meta checkpoint license Git blobs at these revisions match the
@@ -100,7 +100,7 @@ projects and separate model access requests.
   The general-purpose release is intended for in-the-wild use. Follow
   upstream guidance on the reproduction checkpoint for formal benchmarks.
 - LoopMap, Pan et al., Structure-from-Motion by Looping a Feedforward
-  Transformer. [Code license](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/LICENSE)
+  Transformer. [Code license](https://github.com/facebookresearch/loopmap/blob/e0c9bdab1cff5ddd8823a269ac3f5178cf75a3ae/LICENSE)
   and [gated checkpoint](https://huggingface.co/facebook/loopmap).
   [Project and citation](https://facebookresearch.github.io/loopmap/).
 

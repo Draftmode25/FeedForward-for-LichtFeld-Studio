@@ -98,7 +98,7 @@ def _pass_progress(mapper, steps, count, cancel, progress):
 
 
 def _mixed_sequence(frames, size, cancel):
-    """Fit mixed aspect ratios to one tensor grid and record the image transforms."""
+    """Fit mixed clips or square panorama faces to the original bicubic canvas."""
     import numpy as np
     import torch
     from PIL import Image
@@ -121,12 +121,43 @@ def _mixed_sequence(frames, size, cancel):
     return images, transforms
 
 
+def _prepare_sequence(frames, settings, cancel):
+    size = settings["resolution"]
+    points = settings.get("loopmap_principal_points")
+    if settings.get("panorama") or "panorama_clips" in settings:
+        if points is not None:
+            raise ValueError("LoopMap principal points apply only to regular videos and image folders.")
+        # The projected faces are already calibrated squares. Preserve their
+        # full field of view and the mixed path's padding, even on downscale.
+        images, transforms = _mixed_sequence(frames, size, cancel)
+        return images, transforms, {"preprocessing": "square_bicubic"}
+
+    from loopmap import load_image_sequence
+
+    # FeedForward has already oriented the training JPEGs. Any supplied
+    # principal points refer to these selected images, in their final order.
+    sequence = load_image_sequence(
+        frames, long_side=size, resize_policy="crop", apply_exif=True, principal_points=points
+    )
+    transforms, crops = [], []
+    for path, meta in zip(frames, sequence.transforms, strict=True):
+        if meta.path != path:
+            raise ValueError("LoopMap frame ordering changed.")
+        # Keep the translation as well as the scale. The exported JPEG is
+        # uncropped, so COLMAP and depth export need this complete transform.
+        transforms.append((meta.source_to_inference, meta.inference_hw[::-1]))
+        crops.append(meta.crop_box_xyxy)
+    return sequence.images, transforms, dict(
+        preprocessing="aspect_crop", crop_boxes_xyxy=crops, principal_points_supplied=points is not None
+    )
+
+
 def reconstruct(frames, settings, cancel, progress):
     target = settings["_target"]
     if target == "cuda":
         _configure_compiler()
     import torch
-    from loopmap import AdaptiveStoppingConfig, LoopMapper, MemoryEfficientInference, load_image_sequence
+    from loopmap import AdaptiveStoppingConfig, LoopMapper, MemoryEfficientInference
 
     progress(0.22, "Loading the LoopMap checkpoint")
     ckpt = checkpoint(settings)
@@ -139,21 +170,13 @@ def reconstruct(frames, settings, cancel, progress):
         )
     progress(0.27, f"LoopMap preparing {len(frames):,} input views")
     mixed = "panorama_clips" in settings
-    if mixed:
-        images, transforms = _mixed_sequence(frames, settings["resolution"], cancel)
-    else:
-        sequence = load_image_sequence(frames, long_side=settings["resolution"])
-        images = sequence.images
-        transforms = []
-        for path, meta in zip(frames, sequence.transforms, strict=True):
-            if meta.path != path:
-                raise ValueError("LoopMap frame ordering changed.")
-            transforms.append((meta.source_to_inference, meta.inference_hw[::-1]))
+    images, transforms, preprocessing = _prepare_sequence(frames, settings, cancel)
     if cancel.is_set():
         raise InterruptedError()
     if settings.get("fastforks"):
         from .accelerator import predict
         values, diagnostics = predict(images, ckpt, settings, cancel, progress)
+        diagnostics.update(preprocessing)
         poses, K, depths, _ = values
         # Export backprojects from camera-Z depth in the same way as Omega.
         return _views(frames, transforms, mixed, poses, K, depths, [None] * len(frames), diagnostics)
@@ -176,6 +199,7 @@ def reconstruct(frames, settings, cancel, progress):
         raise RuntimeError("LoopMap did not decode a stopping pass.")
     progress(0.81, f"LoopMap completed {run.executed_steps} passes")
     diagnostics = dict(
+        **preprocessing,
         passes=run.executed_steps,
         stop_step=run.stop_step,
         acceleration=mode,

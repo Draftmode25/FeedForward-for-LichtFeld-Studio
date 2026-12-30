@@ -106,7 +106,20 @@ are (0,0), so the COLMAP principal point and measured observations shift
 by (+0.5,+0.5). Inverting a rigid pose gives R transpose and negative R
 transpose times the center. Export uses scalar-first Hamilton quaternions.
 See [COLMAP format](https://colmap.github.io/format.html) and
-[LoopMap calibration](https://github.com/facebookresearch/loopmap/blob/7b8a2a7762b6545a3fb1912db3787881d6349a1a/loopmap/utils/colmap.py).
+[LoopMap calibration](https://github.com/facebookresearch/loopmap/blob/e0c9bdab1cff5ddd8823a269ac3f5178cf75a3ae/loopmap/utils/colmap.py).
+
+For regular LoopMap inputs, the pinned loader uses `resize_policy="crop"`
+and `apply_exif=True`. FeedForward normalizes orientation when creating
+training JPEGs. The adapter uses the full `source_to_inference` matrix,
+including the crop offset. The manifest stores `diagnostics.crop_boxes_xyxy`
+in selected frame order. The right and bottom bounds are exclusive.
+
+For calibrated worker jobs only, `loopmap_principal_points` accepts one
+`[cx, cy]` pair or `None` per selected image after sampling and filtering.
+Use oriented source pixels with the first pixel center at (0, 0). These
+points guide the crop and do not override estimated intrinsics. Omit the
+setting for automatic center crops. Projected 360 and mixed clips use a
+separate square canvas and reject this option.
 
 LingBot 2 retains its 512 x 288 cover resize and causal loader. A future
 mixed-mode checkpoint needs a separate verified adapter and matching
